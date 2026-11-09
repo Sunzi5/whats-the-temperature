@@ -1,0 +1,27 @@
+services:
+  wtt:
+    build: .
+    restart: unless-stopped
+    expose: ["8080"]
+    environment:
+      VIRTUAL_HOST: ${DOMAIN:?set DOMAIN in .env}
+      VIRTUAL_PORT: "8080"
+      HTTPS_METHOD: noredirect
+      LETSENCRYPT_HOST: ${DOMAIN}
+    volumes: ["wtt-data:/data"]
+    networks: [proxy]
+    healthcheck:
+      test: ["CMD", "/wtt", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 15s
+
+volumes:
+  wtt-data:
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK in .env}

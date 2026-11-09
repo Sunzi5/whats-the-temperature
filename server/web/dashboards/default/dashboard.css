@@ -1,0 +1,47 @@
+.back {
+  margin: 0 0 8px;
+}
+
+.now {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.big {
+  font-size: 1.8rem;
+  font-weight: 600;
+}
+
+#updated {
+  margin: 8px 0 16px;
+}
+
+.ranges {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+#charts {
+  display: grid;
+  gap: 12px;
+}
+
+.chart {
+  padding: 10px 6px 4px;
+  overflow: hidden;
+}
+
+.chart h2 {
+  margin: 0 8px 4px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.uplot {
+  width: 100%;
+}
+
+.u-legend {
+  font-size: 0.8rem;
+  color: var(--muted);
+}

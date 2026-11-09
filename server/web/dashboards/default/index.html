@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Dashboard · What's the Temperature</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/lib/uPlot.min.css">
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="/lib/uPlot.iife.min.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <main>
+    <p class="back"><a href="/">← All rooms</a></p>
+    <header class="bar">
+      <h1 id="name">…</h1>
+      <span id="badge" class="badge">offline</span>
+    </header>
+
+    <section class="grid now">
+      <div class="card">
+        <div class="muted">Temperature</div>
+        <div class="big" id="now-temperature">–</div>
+      </div>
+      <div class="card">
+        <div class="muted">Humidity</div>
+        <div class="big" id="now-humidity">–</div>
+      </div>
+      <div class="card">
+        <div class="muted">Air quality (rough CO₂-equivalent estimate)</div>
+        <div class="big" id="now-gas">–</div>
+      </div>
+    </section>
+    <p class="muted" id="updated">No data yet</p>
+
+    <nav class="ranges" id="ranges">
+      <button type="button" data-hours="1" data-step="0">1h</button>
+      <button type="button" data-hours="24" data-step="300" aria-pressed="true">24h</button>
+      <button type="button" data-hours="168" data-step="1800">7d</button>
+      <button type="button" data-hours="720" data-step="3600">30d</button>
+    </nav>
+
+    <p id="empty" class="empty card" hidden>No data in this time range.</p>
+    <section id="charts">
+      <div class="card chart"><h2>Temperature (°C)</h2><div id="chart-temperature"></div></div>
+      <div class="card chart"><h2>Humidity (%RH)</h2><div id="chart-humidity"></div></div>
+      <div class="card chart"><h2>Air quality (ppm, rough CO₂-equivalent estimate)</h2><div id="chart-gas"></div></div>
+    </section>
+  </main>
+</body>
+</html>
