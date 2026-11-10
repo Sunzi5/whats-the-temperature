@@ -159,7 +159,7 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder) T {
 
 func TestIngest(t *testing.T) {
 	e := newEnv(t, false)
-	valid := `{"temperature":22.41,"humidity":47.2,"gas_raw":312,"rssi":-61,"fw":"1.0.0","future":1}`
+	valid := `{"temperature":22.41,"humidity":47.2,"rssi":-61,"fw":"1.0.0","future":1}`
 
 	if w := e.ingest("wtt-a", secret, valid); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 		t.Fatalf("valid: %d %q", w.Code, w.Body)
@@ -188,7 +188,6 @@ func TestIngest(t *testing.T) {
 	for field, body := range map[string]string{
 		"temperature": `{"humidity":40}`,
 		"humidity":    `{"temperature":20,"humidity":101}`,
-		"gas_raw":     `{"temperature":20,"gas_raw":1024}`,
 		"rssi":        `{"temperature":20,"rssi":5}`,
 	} {
 		w := e.ingest("wtt-a", secret, body)
@@ -206,7 +205,7 @@ func TestIngest(t *testing.T) {
 		t.Fatalf("minimal: %d %s", w.Code, w.Body)
 	}
 	sm, err := e.st.LatestSample(ctx, "wtt-b")
-	if err != nil || sm.Temperature != 19.5 || sm.Humidity != nil || sm.GasRaw != nil || sm.RSSI != nil {
+	if err != nil || sm.Temperature != 19.5 || sm.Humidity != nil || sm.RSSI != nil {
 		t.Fatalf("minimal stored: %+v %v", sm, err)
 	}
 
@@ -219,8 +218,6 @@ func TestIngest(t *testing.T) {
 func TestIngestAndViewEndToEnd(t *testing.T) {
 	e := newEnv(t, false)
 	c := e.login()
-	r0 := 76.63
-	e.st.SetR0(ctx, "wtt-a", r0)
 
 	w := e.do(req{path: "/d/alice/api/latest", https: true, cookie: c})
 	if w.Code != http.StatusNotFound || decode[map[string]string](t, w)["error"] != "no_data" {
@@ -229,7 +226,7 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 
 	start := e.now.Unix()
 	for i := range 3 {
-		body := `{"temperature":2` + string(rune('0'+i)) + `,"humidity":47.2,"gas_raw":312,"rssi":-61}`
+		body := `{"temperature":2` + string(rune('0'+i)) + `,"humidity":47.2,"rssi":-61}`
 		if w := e.ingest("wtt-a", secret, body); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 			t.Fatalf("ingest: %d %q", w.Code, w.Body)
 		}
@@ -237,7 +234,7 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 	}
 
 	l := decode[latestJSON](t, e.do(req{path: "/d/alice/api/latest", https: true, cookie: c}))
-	if l.TS != start+120 || l.Temperature != 22 || l.GasPPM == nil || *l.RSSI != -61 {
+	if l.TS != start+120 || l.Temperature != 22 || *l.Humidity != 47.2 || *l.RSSI != -61 {
 		t.Fatalf("latest = %+v", l)
 	}
 
@@ -249,12 +246,6 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 	s = decode[samplesJSON](t, e.do(req{path: q + "&step=3600", https: true, cookie: c}))
 	if len(s.Points) != 1 || s.Points[0].Temperature != 21 {
 		t.Fatalf("bucketed = %+v", s)
-	}
-
-	e.st.SetR0(ctx, "wtt-a", r0*2)
-	l2 := decode[latestJSON](t, e.do(req{path: "/d/alice/api/latest", https: true, cookie: c}))
-	if *l2.GasPPM == *l.GasPPM {
-		t.Fatal("R0 change did not affect gas_ppm")
 	}
 
 	for _, bad := range []string{

@@ -1,4 +1,4 @@
-// What's the Temperature collector: GY-21 + MQ-135 -> signed HTTP POST every 60 s.
+// What's the Temperature collector: GY-21 -> signed HTTP POST every 60 s.
 // Behaviour: see PLAN.md §6.3 and README.md.
 
 #if !__has_include("secrets.h")
@@ -30,14 +30,12 @@
 namespace {
 
 constexpr uint32_t kSampleIntervalMs = 60UL * 1000;
-constexpr uint32_t kWarmUpMs = 10UL * 60 * 1000;
 constexpr uint32_t kMaxUptimeMs = 24UL * 60 * 60 * 1000;
 constexpr uint32_t kWifiConnectTimeoutMs = 10UL * 1000;
 constexpr uint16_t kHttpTimeoutMs = 5000;
 constexpr uint32_t kRetryDelayMs = 1000;
 constexpr int kRetries = 3;
 constexpr int kMaxFailures = 6;
-constexpr int kGasSamples = 16;
 
 struct WifiNetwork {
   const char *ssid;
@@ -51,7 +49,6 @@ Adafruit_HTU21DF htu;
 ESP8266WiFiMulti wifiMulti;
 State state = State::Connecting;
 bool sensorOk = false;
-bool warmUp = false;  // true after a power-on: heater needs kWarmUpMs
 uint32_t lastSampleAt = 0;
 bool sampledOnce = false;
 int failures = 0;
@@ -60,15 +57,6 @@ void restart(const char *why) {
   Serial.printf("[restart] %s\n", why);
   Serial.flush();
   ESP.restart();
-}
-
-int readGasRaw() {
-  uint32_t sum = 0;
-  for (int i = 0; i < kGasSamples; i++) {
-    sum += analogRead(A0);
-    delay(2);
-  }
-  return (int)(sum / kGasSamples);
 }
 
 // One POST attempt. Returns the HTTP status code (negative on transport errors).
@@ -97,12 +85,10 @@ void sampleAndUpload() {
   }
   humidity = constrain(humidity, 0.0f, 100.0f);
 
-  int gasRaw = readGasRaw();
-  bool warming = warmUp && millis() < kWarmUpMs;
   int rssi = constrain(WiFi.RSSI(), -127, 0);
 
   char body[160];
-  int len = formatBody(body, sizeof(body), temperature, humidity, warming ? -1 : gasRaw, rssi, FW_VERSION);
+  int len = formatBody(body, sizeof(body), temperature, humidity, rssi, FW_VERSION);
   if (len < 0) {
     Serial.println("[upload] body too long");
     return;
@@ -113,7 +99,7 @@ void sampleAndUpload() {
   char signature[2 * sizeof(mac) + 1];
   toHex(mac, sizeof(mac), signature);
 
-  Serial.printf("[sample] %s%s\n", body, warming ? " (MQ-135 warming up)" : "");
+  Serial.printf("[sample] %s\n", body);
 
   int code = 0;
   for (int attempt = 0; attempt <= kRetries; attempt++) {
@@ -145,9 +131,6 @@ void setup() {
   Serial.printf("[boot] reset reason: %s\n", ESP.getResetReason().c_str());
 
   led::begin();
-
-  warmUp = ESP.getResetInfoPtr()->reason == REASON_DEFAULT_RST;
-  if (warmUp) Serial.println("[boot] power-on: omitting gas_raw for the first 10 min");
 
   Wire.begin();  // D2 = SDA, D1 = SCL
   sensorOk = htu.begin();

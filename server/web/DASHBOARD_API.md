@@ -29,13 +29,12 @@ All URLs below are relative to your dashboard page and need a logged-in session 
 | Request | Response |
 | --- | --- |
 | `GET api/device` | `{"slug":"wolfgang","name":"Wolfgang's office","last_seen_at":1762700000,"online":true}` |
-| `GET api/latest` | `{"ts":1762700000,"temperature":22.4,"humidity":47.2,"gas_ppm":612.5,"rssi":-61}` or `404 {"error":"no_data"}` |
-| `GET api/samples?from=&to=&step=` | `{"from":…,"to":…,"step":300,"points":[{"ts":…,"temperature":22.4,"humidity":47.2,"gas_ppm":612.5}, …]}` |
+| `GET api/latest` | `{"ts":1762700000,"temperature":22.4,"humidity":47.2,"rssi":-61}` or `404 {"error":"no_data"}` |
+| `GET api/samples?from=&to=&step=` | `{"from":…,"to":…,"step":300,"points":[{"ts":…,"temperature":22.4,"humidity":47.2}, …]}` |
 | `GET /api/devices` | `[{"slug","name","last_seen_at","online"}, …]` (all rooms) |
 
 - `online` means a sample arrived within the last 180 s.
-- `humidity` and `gas_ppm` can be `null` (sensor missing, warm-up, not calibrated yet). `temperature` is always present.
-- `gas_ppm` is a **rough CO₂-equivalent estimate** from an MQ-135 sensor, not a real CO₂ measurement. Label it that way.
+- `humidity` can be `null` (sensor missing). `temperature` is always present.
 - `samples`: `from < to` is required. `step` absent or ≤ 60 returns raw rows (one per minute); larger values return averages per `step`-second bucket. Points are ascending by `ts`; gaps mean no data.
 - **Limit: at most 10 000 points per response**, otherwise `400`. Pick a `step` so that `(to - from) / max(step, 60) ≤ 10000` (e.g. 30 days need `step ≥ 300`).
 - `401` means the session is gone; send the user to `/login`.

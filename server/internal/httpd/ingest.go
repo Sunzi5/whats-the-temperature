@@ -14,7 +14,6 @@ import (
 type ingestBody struct {
 	Temperature *float64 `json:"temperature"`
 	Humidity    *float64 `json:"humidity"`
-	GasRaw      *int64   `json:"gas_raw"`
 	RSSI        *int64   `json:"rssi"`
 	FW          *string  `json:"fw"`
 }
@@ -71,9 +70,6 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	case in.Humidity != nil && (*in.Humidity < 0 || *in.Humidity > 100):
 		validationError(w, "humidity")
 		return
-	case in.GasRaw != nil && (*in.GasRaw < 0 || *in.GasRaw > 1023):
-		validationError(w, "gas_raw")
-		return
 	case in.RSSI != nil && (*in.RSSI < -127 || *in.RSSI > 0):
 		validationError(w, "rssi")
 		return
@@ -86,7 +82,6 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 		TS:          s.Now().Unix(),
 		Temperature: *in.Temperature,
 		Humidity:    in.Humidity,
-		GasRaw:      in.GasRaw,
 		RSSI:        in.RSSI,
 	}
 	if err := s.store.InsertSample(r.Context(), dev.ID, sm, in.FW); err != nil {

@@ -45,7 +45,6 @@
       ? el("dl", { className: "values" }, [
           value("Temperature", fmt(latest.temperature, 1, " °C")),
           value("Humidity", fmt(latest.humidity, 0, " %")),
-          value("Air quality (CO₂-eq. est.)", fmt(latest.gas_ppm, 0, " ppm")),
         ])
       : el("p", { className: "muted", textContent: "No data yet" });
     return el("a", { className: "card tile", href: "/d/" + encodeURIComponent(d.slug) + "/" }, [

@@ -20,25 +20,20 @@ type Device struct {
 	Slug         string
 	Name         string
 	IngestSecret string
-	R0           *float64
 	FWVersion    *string
 	LastSeenAt   *int64
 	CreatedAt    int64
 }
 
-const deviceCols = `id, slug, name, ingest_secret, mq135_r0, fw_version, last_seen_at, created_at`
+const deviceCols = `id, slug, name, ingest_secret, fw_version, last_seen_at, created_at`
 
 func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 	var d Device
-	var r0 sql.NullFloat64
 	var fw sql.NullString
 	var seen sql.NullInt64
-	err := row.Scan(&d.ID, &d.Slug, &d.Name, &d.IngestSecret, &r0, &fw, &seen, &d.CreatedAt)
+	err := row.Scan(&d.ID, &d.Slug, &d.Name, &d.IngestSecret, &fw, &seen, &d.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
-	}
-	if r0.Valid {
-		d.R0 = &r0.Float64
 	}
 	if fw.Valid {
 		d.FWVersion = &fw.String
@@ -90,10 +85,6 @@ func (s *Store) SetSlug(ctx context.Context, id, slug string) error {
 
 func (s *Store) SetSecret(ctx context.Context, id, secret string) error {
 	return affected(s.db.ExecContext(ctx, `UPDATE devices SET ingest_secret = ? WHERE id = ?`, secret, id))
-}
-
-func (s *Store) SetR0(ctx context.Context, id string, r0 float64) error {
-	return affected(s.db.ExecContext(ctx, `UPDATE devices SET mq135_r0 = ? WHERE id = ?`, r0, id))
 }
 
 func (s *Store) DeleteDevice(ctx context.Context, id string) error {

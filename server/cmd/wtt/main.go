@@ -32,8 +32,6 @@ const usage = `Usage: wtt <command> [flags]
   device set-slug --id ID --slug SLUG
   device delete --id ID
   device rotate-secret --id ID
-  device calibrate --id ID --from TIME --to TIME
-  device set-r0 --id ID --r0 VALUE
   user create --username NAME
   user list
   user set-password --username NAME
@@ -42,7 +40,6 @@ const usage = `Usage: wtt <command> [flags]
   samples seed --device ID [--days N]
   backup PATH
 
-TIME is RFC 3339 (2026-11-09T18:00:00+01:00), local "2026-11-09 18:00" or unix seconds.
 Environment: WTT_LISTEN (:8080), WTT_DB_PATH (/data/wtt.db), WTT_DEV (false).
 `
 

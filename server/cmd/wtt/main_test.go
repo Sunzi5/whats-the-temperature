@@ -36,13 +36,6 @@ func TestCLI(t *testing.T) {
 	if _, err := cmd(t, "samples", "seed", "--device", "wtt-a3f9", "--days", "1"); err != nil {
 		t.Fatal(err)
 	}
-	out, err = cmd(t, "device", "calibrate", "--id", "wtt-a3f9", "--from", "0", "--to", "99999999999")
-	if err != nil || !strings.Contains(out, "median of 1440 samples") {
-		t.Fatalf("calibrate: %v %s", err, out)
-	}
-	if _, err := cmd(t, "device", "set-r0", "--id", "wtt-a3f9", "--r0", "-1"); err == nil {
-		t.Fatal("negative r0 accepted")
-	}
 	out, _ = cmd(t, "device", "list")
 	if !strings.Contains(out, "wolf ") || !strings.Contains(out, "seed") {
 		t.Fatalf("list:\n%s", out)
@@ -78,19 +71,5 @@ func TestSeedRefusesData(t *testing.T) {
 	c.cfg.DBPath = "/data/wtt.db"
 	if err := c.seed(t.Context(), []string{"--device", "x"}); err == nil || !strings.Contains(err.Error(), "/data") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestParseTime(t *testing.T) {
-	for _, s := range []string{"1762700000", "2026-11-09T18:00:00+01:00", "2026-11-09 18:00"} {
-		if _, err := parseTime(s); err != nil {
-			t.Errorf("%s: %v", s, err)
-		}
-	}
-	if v, _ := parseTime("2026-11-09T18:00:00+01:00"); v != 1794243600 {
-		t.Errorf("rfc3339 = %d", v)
-	}
-	if _, err := parseTime("yesterday"); err == nil {
-		t.Error("garbage accepted")
 	}
 }

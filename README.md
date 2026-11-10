@@ -1,6 +1,6 @@
 # What's the Temperature
 
-ESP8266 collectors (one per friend) measure temperature, humidity and air quality and post a signed sample every 60 s to a small Go server. Logged-in friends see every room's dashboard. Design and decisions: [PLAN.md](PLAN.md).
+ESP8266 collectors (one per friend) measure temperature and humidity and post a signed sample every 60 s to a small Go server. Logged-in friends see every room's dashboard. Design and decisions: [PLAN.md](PLAN.md).
 
 - `server/` – Go server and CLI (`wtt`), SQLite, embedded frontend
 - `server/web/dashboards/` – dashboards; contribute your own, see [DASHBOARD_API.md](server/web/DASHBOARD_API.md)
@@ -75,15 +75,13 @@ ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'
 | List devices | `wtt device list` |
 | Rename URL | `wtt device set-slug --id wtt-a3f9 --slug wolf` |
 | New secret (reflash) | `wtt device rotate-secret --id wtt-a3f9` |
-| Calibrate MQ-135 | `wtt device calibrate --id wtt-a3f9 --from "2026-11-09 18:00" --to "2026-11-09 18:30"` |
-| Set R0 directly | `wtt device set-r0 --id wtt-a3f9 --r0 76.6` |
 | Delete device + data | `wtt device delete --id wtt-a3f9` |
 | New friend | `wtt user create --username alice` (prints password) |
 | Reset password | `wtt user set-password --username alice` |
 | Log out everywhere | `wtt user logout-all --username alice` |
 | Remove friend | `wtt user delete --username alice` / `wtt user list` |
 
-Times accept RFC 3339, `YYYY-MM-DD HH:MM` (container local time, UTC in the image) or unix seconds. Changes take effect immediately on the running server.
+Changes take effect immediately on the running server.
 
 ### Backup and restore
 

@@ -5,20 +5,12 @@
 #include <stdint.h>
 #include <stdio.h>
 
-// Writes the ingest JSON body. gas_raw < 0 omits the field.
+// Writes the ingest JSON body.
 // Returns the body length, or -1 if it did not fit.
-inline int formatBody(char *buf, size_t size, float temperature, float humidity,
-                      int gasRaw, int rssi, const char *fw) {
-  int n;
-  if (gasRaw >= 0) {
-    n = snprintf(buf, size,
-                 "{\"temperature\":%.2f,\"humidity\":%.1f,\"gas_raw\":%d,\"rssi\":%d,\"fw\":\"%s\"}",
-                 temperature, humidity, gasRaw, rssi, fw);
-  } else {
-    n = snprintf(buf, size,
-                 "{\"temperature\":%.2f,\"humidity\":%.1f,\"rssi\":%d,\"fw\":\"%s\"}",
-                 temperature, humidity, rssi, fw);
-  }
+inline int formatBody(char *buf, size_t size, float temperature, float humidity, int rssi,
+                      const char *fw) {
+  int n = snprintf(buf, size, "{\"temperature\":%.2f,\"humidity\":%.1f,\"rssi\":%d,\"fw\":\"%s\"}",
+                   temperature, humidity, rssi, fw);
   return (n < 0 || (size_t)n >= size) ? -1 : n;
 }
 

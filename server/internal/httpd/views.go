@@ -20,7 +20,6 @@ type latestJSON struct {
 	TS          int64    `json:"ts"`
 	Temperature float64  `json:"temperature"`
 	Humidity    *float64 `json:"humidity"`
-	GasPPM      *float64 `json:"gas_ppm"`
 	RSSI        *int64   `json:"rssi"`
 }
 
@@ -53,7 +52,6 @@ func (s *Server) latest(ctx context.Context, d store.Device) (*latestJSON, error
 		TS:          sm.TS,
 		Temperature: sm.Temperature,
 		Humidity:    sm.Humidity,
-		GasPPM:      store.GasPPM(sm, d.R0),
 		RSSI:        sm.RSSI,
 	}, nil
 }
@@ -148,7 +146,7 @@ func (s *Server) apiSamples(w http.ResponseWriter, r *http.Request, d store.Devi
 		writeError(w, http.StatusBadRequest, "too_many_points")
 		return
 	}
-	pts, err := s.store.Points(r.Context(), d.ID, from, to, step, d.R0)
+	pts, err := s.store.Points(r.Context(), d.ID, from, to, step)
 	if errors.Is(err, store.ErrTooManyPoints) {
 		writeError(w, http.StatusBadRequest, "too_many_points")
 		return

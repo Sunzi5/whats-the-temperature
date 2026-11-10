@@ -127,37 +127,23 @@ func TestBucketAveraging(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pts, err := s.Points(ctx, "wtt-1", 0, 1000, 300, nil)
+	pts, err := s.Points(ctx, "wtt-1", 0, 1000, 300)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(pts) != 2 {
 		t.Fatalf("pts = %+v", pts)
 	}
-	if pts[0].TS != 0 || pts[0].Temperature != 22.75 || *pts[0].Humidity != 50 || pts[0].GasPPM != nil {
+	if pts[0].TS != 0 || pts[0].Temperature != 22.75 || *pts[0].Humidity != 50 {
 		t.Fatalf("bucket 0 = %+v", pts[0])
 	}
 	if pts[1].TS != 600 || pts[1].Temperature != 5 || pts[1].Humidity != nil {
 		t.Fatalf("bucket 1 = %+v", pts[1])
 	}
 
-	raw, _ := s.Points(ctx, "wtt-1", 60, 299, 0, nil)
+	raw, _ := s.Points(ctx, "wtt-1", 60, 299, 0)
 	if len(raw) != 3 || raw[0].TS != 60 || raw[2].TS != 299 {
 		t.Fatalf("raw = %+v", raw)
-	}
-}
-
-func TestGasPPMUsesR0(t *testing.T) {
-	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
-	s.InsertSample(ctx, "wtt-1", Sample{TS: 1, Temperature: 22.41, Humidity: ptr(47.2), GasRaw: ptr(int64(312))}, nil)
-	pts, _ := s.Points(ctx, "wtt-1", 0, 10, 0, nil)
-	if pts[0].GasPPM != nil {
-		t.Fatal("gas_ppm without R0 should be nil")
-	}
-	pts, _ = s.Points(ctx, "wtt-1", 0, 10, 0, ptr(76.63))
-	if pts[0].GasPPM == nil || int(*pts[0].GasPPM) != 3032 {
-		t.Fatalf("gas_ppm = %v", pts[0].GasPPM)
 	}
 }
 

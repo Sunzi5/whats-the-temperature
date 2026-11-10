@@ -5,7 +5,6 @@
   const series = [
     { key: "temperature", el: "chart-temperature", label: "Temperature", unit: " °C", digits: 1, color: "#ef4444" },
     { key: "humidity", el: "chart-humidity", label: "Humidity", unit: " %", digits: 0, color: "#3b82f6" },
-    { key: "gas_ppm", el: "chart-gas", label: "Air quality", unit: " ppm", digits: 0, color: "#10b981" },
   ];
   let range = { hours: 24, step: 300 };
   let data = null;
@@ -44,7 +43,6 @@
     const l = await wtt.latest();
     $("now-temperature").textContent = fmt(l && l.temperature, 1, " °C");
     $("now-humidity").textContent = fmt(l && l.humidity, 0, " %");
-    $("now-gas").textContent = fmt(l && l.gas_ppm, 0, " ppm");
     latestTs = l ? l.ts : null;
     renderUpdated();
   }

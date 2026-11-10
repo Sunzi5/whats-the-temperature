@@ -9,14 +9,12 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/Woife5/whats-the-temperature/server/internal/auth"
 	"github.com/Woife5/whats-the-temperature/server/internal/config"
-	"github.com/Woife5/whats-the-temperature/server/internal/mq135"
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
@@ -34,7 +32,7 @@ func notFound(err error, what string) error {
 }
 
 func (c *cli) device(ctx context.Context, sub string, args []string) error {
-	var id, slug, name, from, to, r0 string
+	var id, slug, name string
 	err := parseFlags("device "+sub, args, func(fs *flag.FlagSet) {
 		fs.StringVar(&id, "id", "", "device id")
 		switch sub {
@@ -43,11 +41,6 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 			fs.StringVar(&name, "name", "", "display name")
 		case "set-slug":
 			fs.StringVar(&slug, "slug", "", "URL slug")
-		case "calibrate":
-			fs.StringVar(&from, "from", "", "start of fresh-air window")
-			fs.StringVar(&to, "to", "", "end of fresh-air window")
-		case "set-r0":
-			fs.StringVar(&r0, "r0", "", "R0 value")
 		}
 	})
 	if err != nil {
@@ -88,9 +81,9 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tSLUG\tNAME\tLAST SEEN\tFW\tR0")
+		fmt.Fprintln(tw, "ID\tSLUG\tNAME\tLAST SEEN\tFW")
 		for _, d := range devices {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", d.ID, d.Slug, d.Name, fmtTime(d.LastSeenAt), deref(d.FWVersion), fmtFloat(d.R0))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", d.ID, d.Slug, d.Name, fmtTime(d.LastSeenAt), deref(d.FWVersion))
 		}
 		return tw.Flush()
 
@@ -127,54 +120,6 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 		c.printDefines(id, secret)
 		return nil
 
-	case "calibrate":
-		if err := required("from", from, "to", to); err != nil {
-			return err
-		}
-		f, err := parseTime(from)
-		if err != nil {
-			return fmt.Errorf("--from: %w", err)
-		}
-		t, err := parseTime(to)
-		if err != nil {
-			return fmt.Errorf("--to: %w", err)
-		}
-		if t <= f {
-			return errors.New("--to must be after --from")
-		}
-		if _, err := c.st.Device(ctx, id); err != nil {
-			return notFound(err, "device")
-		}
-		samples, err := c.st.Samples(ctx, id, f, t, -1)
-		if err != nil {
-			return err
-		}
-		var readings []mq135.Reading
-		for _, s := range samples {
-			if s.GasRaw != nil && s.Humidity != nil {
-				readings = append(readings, mq135.Reading{Raw: int(*s.GasRaw), Temperature: s.Temperature, Humidity: *s.Humidity})
-			}
-		}
-		v, err := mq135.Calibrate(readings)
-		if err != nil {
-			return fmt.Errorf("no samples with gas_raw and humidity between %s and %s", fmtTime(&f), fmtTime(&t))
-		}
-		if err := c.st.SetR0(ctx, id, v); err != nil {
-			return notFound(err, "device")
-		}
-		fmt.Fprintf(c.out, "R0 of %s set to %.4f (median of %d samples).\n", id, v, len(readings))
-		return nil
-
-	case "set-r0":
-		v, err := strconv.ParseFloat(r0, 64)
-		if err != nil || v <= 0 || math.IsInf(v, 0) {
-			return errors.New("--r0 must be a positive number")
-		}
-		if err := c.st.SetR0(ctx, id, v); err != nil {
-			return notFound(err, "device")
-		}
-		fmt.Fprintf(c.out, "R0 of %s set to %g.\n", id, v)
-		return nil
 	}
 	return errUsage
 }
@@ -277,15 +222,8 @@ func (c *cli) seed(ctx context.Context, args []string) error {
 	if abs == "/data" || strings.HasPrefix(abs, "/data/") {
 		return errors.New("refusing to seed a database under /data (production)")
 	}
-	d, err := c.st.Device(ctx, id)
-	if err != nil {
+	if _, err := c.st.Device(ctx, id); err != nil {
 		return notFound(err, "device")
-	}
-	r0 := 76.63
-	if d.R0 != nil {
-		r0 = *d.R0
-	} else if err := c.st.SetR0(ctx, id, r0); err != nil {
-		return err
 	}
 
 	now := time.Now().Unix() / 60 * 60
@@ -296,10 +234,8 @@ func (c *cli) seed(ctx context.Context, args []string) error {
 		day := 2 * math.Pi * float64(ts%86400) / 86400
 		temp := 21 + 2*math.Sin(day-math.Pi/2) + rng.NormFloat64()*0.1
 		hum := 45 + 8*math.Cos(day) + rng.NormFloat64()*0.5
-		ppm := 600 + 400*math.Max(0, math.Sin(day-math.Pi/3)) + rng.NormFloat64()*20
-		raw := int64(mq135.RawForPPM(ppm, temp, hum, r0))
 		rssi := int64(-60 + rng.IntN(10))
-		sm := store.Sample{TS: ts, Temperature: round2(temp), Humidity: ptr(round2(hum)), GasRaw: &raw, RSSI: &rssi}
+		sm := store.Sample{TS: ts, Temperature: round2(temp), Humidity: ptr(round2(hum)), RSSI: &rssi}
 		if err := c.st.InsertSample(ctx, id, sm, ptr("seed")); err != nil {
 			return err
 		}
@@ -313,33 +249,11 @@ func ptr[T any](v T) *T { return &v }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
-func parseTime(s string) (int64, error) {
-	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-		return n, nil
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t.Unix(), nil
-	}
-	for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05"} {
-		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return t.Unix(), nil
-		}
-	}
-	return 0, fmt.Errorf("cannot parse time %q", s)
-}
-
 func fmtTime(ts *int64) string {
 	if ts == nil {
 		return "-"
 	}
 	return time.Unix(*ts, 0).Local().Format("2006-01-02 15:04:05")
-}
-
-func fmtFloat(v *float64) string {
-	if v == nil {
-		return "-"
-	}
-	return strconv.FormatFloat(*v, 'f', 4, 64)
 }
 
 func deref(s *string) string {

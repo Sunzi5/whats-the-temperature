@@ -8,7 +8,6 @@ CREATE TABLE devices (
   slug          TEXT NOT NULL UNIQUE,
   name          TEXT NOT NULL,
   ingest_secret TEXT NOT NULL,
-  mq135_r0      REAL,
   fw_version    TEXT,
   last_seen_at  INTEGER,
   created_at    INTEGER NOT NULL
@@ -19,7 +18,6 @@ CREATE TABLE samples (
   ts          INTEGER NOT NULL,
   temperature REAL NOT NULL,
   humidity    REAL,
-  gas_raw     INTEGER,
   rssi        INTEGER,
   PRIMARY KEY (device_id, ts)
 ) WITHOUT ROWID;
