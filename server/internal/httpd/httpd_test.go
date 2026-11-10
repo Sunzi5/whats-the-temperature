@@ -322,7 +322,7 @@ func TestHTTPRedirects(t *testing.T) {
 
 func TestEveryRouteNeedsSession(t *testing.T) {
 	e := newEnv(t, false)
-	pages := []string{"/", "/d/alice/", "/d/alice/app.js", "/d/bob/", "/d/nope/", "/api.js", "/lib/uPlot.js", "/index.html", "/whatever"}
+	pages := []string{"/", "/d/alice/", "/d/alice/app.js", "/d/bob/", "/d/nope/", "/index.html", "/whatever"}
 	apis := []string{"/api/devices", "/d/alice/api/device", "/d/alice/api/latest", "/d/alice/api/samples?from=0&to=10"}
 	expired := "expired-token"
 	e.st.CreateSession(ctx, auth.HashToken(expired), "alice", e.now.Unix()-1)
@@ -339,7 +339,7 @@ func TestEveryRouteNeedsSession(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range []string{"/login", "/style.css", "/login.css", "/healthz"} {
+	for _, p := range []string{"/login", "/style.css", "/login.css", "/api.js", "/lib/uPlot.js", "/healthz"} {
 		if w := e.do(req{path: p, https: true}); w.Code != http.StatusOK {
 			t.Errorf("public %s: %d", p, w.Code)
 		}
@@ -379,6 +379,72 @@ func TestAuthenticatedResponses(t *testing.T) {
 	}
 	if w := e.do(req{path: "/login", https: true, cookie: c}); w.Code != http.StatusSeeOther {
 		t.Errorf("/login with session: %d", w.Code)
+	}
+}
+
+func TestPublicDevice(t *testing.T) {
+	e := newEnv(t, false)
+	if err := e.st.SetPublic(ctx, "wtt-b", true); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{"/d/bob/": "DEFAULT", "/d/bob/app.js": "DEFAULTJS", "/api.js": "API", "/lib/uPlot.js": "UPLOT"} {
+		w := e.do(req{path: p, https: true})
+		if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %q", p, w.Code, w.Body)
+		}
+	}
+	if w := e.do(req{path: "/d/bob/api/latest", https: true}); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no_data") {
+		t.Errorf("latest: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(req{path: "/d/bob/api/samples?from=0&to=10", https: true}); w.Code != http.StatusOK {
+		t.Errorf("samples: %d %s", w.Code, w.Body)
+	}
+	if w := e.do(req{path: "/d/bob", https: true}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/d/bob/" {
+		t.Errorf("/d/bob: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if w := e.do(req{path: "/d/bob/", https: false}); w.Code != http.StatusMovedPermanently {
+		t.Errorf("public over http: %d", w.Code)
+	}
+	type detail struct {
+		Public   bool `json:"public"`
+		LoggedIn bool `json:"logged_in"`
+	}
+	if d := decode[detail](t, e.do(req{path: "/d/bob/api/device", https: true})); !d.Public || d.LoggedIn {
+		t.Errorf("device anon: %+v", d)
+	}
+	if d := decode[detail](t, e.do(req{path: "/d/bob/api/device", https: true, cookie: e.login()})); !d.Public || !d.LoggedIn {
+		t.Errorf("device logged in: %+v", d)
+	}
+
+	for _, sub := range []string{"", "/", "/app.js", "/api/device", "/api/latest", "/api/samples?from=0&to=10"} {
+		priv := e.do(req{path: "/d/alice" + sub, https: true})
+		unknown := e.do(req{path: "/d/nope" + sub, https: true})
+		pl := strings.Replace(priv.Header().Get("Location"), "alice", "nope", 1)
+		if priv.Code != unknown.Code || pl != unknown.Header().Get("Location") || priv.Body.String() != strings.Replace(unknown.Body.String(), "nope", "alice", -1) ||
+			(priv.Code != http.StatusSeeOther && priv.Code != http.StatusUnauthorized) {
+			t.Errorf("%s: private %d %q, unknown %d %q", sub, priv.Code, priv.Header().Get("Location"), unknown.Code, unknown.Header().Get("Location"))
+		}
+	}
+	for _, p := range []string{"/", "/api/devices", "/overview.js"} {
+		if w := e.do(req{path: p, https: true}); w.Code == http.StatusOK {
+			t.Errorf("%s reachable without login", p)
+		}
+	}
+
+	if err := e.st.SetPublic(ctx, "wtt-b", false); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do(req{path: "/d/bob/api/device", https: true}); w.Code != http.StatusUnauthorized {
+		t.Errorf("after set private: %d", w.Code)
+	}
+	if err := e.st.SetPublic(ctx, "wtt-a", true); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do(req{path: "/d/alice/", https: true}); w.Code != http.StatusOK || w.Body.String() != "ALICE" {
+		t.Errorf("after set public: %d", w.Code)
+	}
+	if err := e.st.SetPublic(ctx, "nope", true); err != store.ErrNotFound {
+		t.Errorf("unknown device: %v", err)
 	}
 }
 

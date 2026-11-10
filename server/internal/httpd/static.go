@@ -78,6 +78,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, name string) 
 }
 
 func (s *Server) publicFile(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	s.serveFile(w, r, strings.TrimPrefix(r.URL.Path, "/"))
 }
 
@@ -94,7 +95,7 @@ func (s *Server) staticFile(w http.ResponseWriter, r *http.Request) {
 	s.serveFile(w, r, name)
 }
 
-func (s *Server) dashboardRedirect(w http.ResponseWriter, r *http.Request) {
+func (s *Server) dashboardRedirect(w http.ResponseWriter, r *http.Request, _ store.Device) {
 	http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
 }
 

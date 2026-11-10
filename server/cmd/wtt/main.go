@@ -30,6 +30,7 @@ const usage = `Usage: wtt <command> [flags]
   device create --id ID --slug SLUG --name NAME
   device list
   device set-slug --id ID --slug SLUG
+  device set-public --id ID --public true|false
   device delete --id ID
   device rotate-secret --id ID
   user create --username NAME

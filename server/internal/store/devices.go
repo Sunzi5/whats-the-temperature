@@ -22,16 +22,17 @@ type Device struct {
 	IngestSecret string
 	FWVersion    *string
 	LastSeenAt   *int64
+	Public       bool
 	CreatedAt    int64
 }
 
-const deviceCols = `id, slug, name, ingest_secret, fw_version, last_seen_at, created_at`
+const deviceCols = `id, slug, name, ingest_secret, fw_version, last_seen_at, public, created_at`
 
 func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var fw sql.NullString
 	var seen sql.NullInt64
-	err := row.Scan(&d.ID, &d.Slug, &d.Name, &d.IngestSecret, &fw, &seen, &d.CreatedAt)
+	err := row.Scan(&d.ID, &d.Slug, &d.Name, &d.IngestSecret, &fw, &seen, &d.Public, &d.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -85,6 +86,10 @@ func (s *Store) SetSlug(ctx context.Context, id, slug string) error {
 
 func (s *Store) SetSecret(ctx context.Context, id, secret string) error {
 	return affected(s.db.ExecContext(ctx, `UPDATE devices SET ingest_secret = ? WHERE id = ?`, secret, id))
+}
+
+func (s *Store) SetPublic(ctx context.Context, id string, public bool) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE devices SET public = ? WHERE id = ?`, public, id))
 }
 
 func (s *Store) DeleteDevice(ctx context.Context, id string) error {

@@ -36,8 +36,17 @@ func TestCLI(t *testing.T) {
 	if _, err := cmd(t, "samples", "seed", "--device", "wtt-a3f9", "--days", "1"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := cmd(t, "device", "set-public", "--id", "wtt-a3f9", "--public", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmd(t, "device", "set-public", "--id", "wtt-a3f9", "--public", "maybe"); err == nil {
+		t.Fatal("invalid --public accepted")
+	}
+	if _, err := cmd(t, "device", "set-public", "--id", "nope", "--public", "true"); err == nil {
+		t.Fatal("set-public on unknown device succeeded")
+	}
 	out, _ = cmd(t, "device", "list")
-	if !strings.Contains(out, "wolf ") || !strings.Contains(out, "seed") {
+	if !strings.Contains(out, "wolf ") || !strings.Contains(out, "seed") || !strings.Contains(out, "true") {
 		t.Fatalf("list:\n%s", out)
 	}
 

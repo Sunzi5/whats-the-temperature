@@ -10,6 +10,7 @@ Load is tiny. Maintainability, ease of use and easy extension (new sensors, new 
 
 - **One device per friend**, each with a readable, changeable slug: `https://<domain>/d/wolfgang/`.
 - **Viewer auth: one login per friend** (username + password, set by the owner via CLI), long-lived session cookie. Every logged-in user sees every device. No roles, no per-device permissions.
+- **Public dashboards:** a device can be marked public via CLI; its dashboard and view API then work without login. Unknown and private slugs look the same without a session.
 - **Device auth: HMAC-SHA256 over the request body**, keyed with a per-device ingest secret compiled into the firmware. The secret never travels. The **server stamps each sample with its own clock on receipt**, so the device needs no NTP.
 - **Device transport: plain HTTP.** TLS on the ESP8266 is not worth the heap and trust-anchor trouble for room temperatures. Readings are tamper-proof but not confidential on the wire, and could be replayed. Accepted. Everything else is HTTPS-only (§4.3).
 - **One container, one SQLite file.** nginx-proxy serves the host on HTTP and HTTPS (`HTTPS_METHOD=noredirect`), both forwarded to the same app.
@@ -65,6 +66,7 @@ CREATE TABLE devices (
   ingest_secret TEXT NOT NULL,
   fw_version    TEXT,                  -- from the last sample
   last_seen_at  INTEGER,               -- unix seconds
+  public        INTEGER NOT NULL DEFAULT 0,  -- 1 = dashboard viewable without login
   created_at    INTEGER NOT NULL
 );
 
@@ -127,7 +129,7 @@ X-Signature:  lowercase hex HMAC-SHA256(key = ingest_secret, msg = raw body byte
 
 nginx-proxy forwards HTTP and HTTPS to the same app; the app sees the scheme in `X-Forwarded-Proto` (trustworthy because nginx-proxy runs with `TRUST_DOWNSTREAM_PROXY=false`, §7).
 
-- **Everything requires a session** except `POST /api/v1/ingest`, `GET /healthz`, `GET /login`, `POST /login` and the static assets of the login page. Missing/invalid session: API → `401`, pages → redirect to `/login`. This check is the actual protection, independent of the scheme.
+- **Everything requires a session** except `POST /api/v1/ingest`, `GET /healthz`, `GET /login`, `POST /login`, the static assets of the login page, `/api.js`, `/lib/*` and public devices' `/d/<slug>/…`. Missing/invalid session: API → `401`, pages → redirect to `/login`. This check is the actual protection, independent of the scheme.
 - **HTTP requests** to anything other than ingest and healthz → `301` to HTTPS. `POST /login` over HTTP is rejected.
 - **Session cookie:** random 32 bytes, `HttpOnly; Secure; SameSite=Lax; Path=/`, valid 1 year. Because of `Secure` the browser never sends it over HTTP, so no HTTP request is ever authenticated.
 - **Login:** form on `/login`, password checked against the PBKDF2 hash. Failed attempts are throttled in memory per username and per IP (e.g. 5 per 15 min). `POST /logout` deletes the session. State-changing POSTs check the `Origin` header.
@@ -162,6 +164,7 @@ wtt healthcheck                                          # for the compose healt
 wtt device create --id wtt-a3f9 --slug wolfgang --name "Wolfgang's office"   # prints firmware #defines
 wtt device list                                          # incl. slug, last seen, fw
 wtt device set-slug --id wtt-a3f9 --slug wolf            # old URL stops working immediately
+wtt device set-public --id wtt-a3f9 --public true        # dashboard viewable without login
 wtt device delete --id wtt-a3f9
 wtt device rotate-secret --id wtt-a3f9                   # reflash required
 

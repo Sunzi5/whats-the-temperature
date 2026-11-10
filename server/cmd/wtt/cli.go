@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -32,7 +33,7 @@ func notFound(err error, what string) error {
 }
 
 func (c *cli) device(ctx context.Context, sub string, args []string) error {
-	var id, slug, name string
+	var id, slug, name, public string
 	err := parseFlags("device "+sub, args, func(fs *flag.FlagSet) {
 		fs.StringVar(&id, "id", "", "device id")
 		switch sub {
@@ -41,6 +42,8 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 			fs.StringVar(&name, "name", "", "display name")
 		case "set-slug":
 			fs.StringVar(&slug, "slug", "", "URL slug")
+		case "set-public":
+			fs.StringVar(&public, "public", "", "true or false")
 		}
 	})
 	if err != nil {
@@ -81,9 +84,9 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tSLUG\tNAME\tLAST SEEN\tFW")
+		fmt.Fprintln(tw, "ID\tSLUG\tNAME\tPUBLIC\tLAST SEEN\tFW")
 		for _, d := range devices {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", d.ID, d.Slug, d.Name, fmtTime(d.LastSeenAt), deref(d.FWVersion))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%t\t%s\t%s\n", d.ID, d.Slug, d.Name, d.Public, fmtTime(d.LastSeenAt), deref(d.FWVersion))
 		}
 		return tw.Flush()
 
@@ -102,6 +105,24 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 			return notFound(err, "device")
 		}
 		fmt.Fprintf(c.out, "Device %s is now at /d/%s/\n", id, slug)
+		return nil
+
+	case "set-public":
+		if err := required("public", public); err != nil {
+			return err
+		}
+		p, err := strconv.ParseBool(public)
+		if err != nil {
+			return errors.New("--public must be true or false")
+		}
+		if err := c.st.SetPublic(ctx, id, p); err != nil {
+			return notFound(err, "device")
+		}
+		if p {
+			fmt.Fprintf(c.out, "Device %s is now public (no login needed).\n", id)
+		} else {
+			fmt.Fprintf(c.out, "Device %s now requires login.\n", id)
+		}
 		return nil
 
 	case "delete":

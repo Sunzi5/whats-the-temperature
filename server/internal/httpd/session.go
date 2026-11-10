@@ -11,8 +11,8 @@ import (
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
-// publicFiles are served without a session (assets of the login page).
-var publicFiles = []string{"style.css", "login.css"}
+// publicFiles are served without a session (login page and public dashboard assets).
+var publicFiles = []string{"style.css", "login.css", "api.js", "lib/{path...}"}
 
 type ctxKey int
 
@@ -46,16 +46,25 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
 			}
-			if isAPI(r.URL.Path) {
-				writeError(w, http.StatusUnauthorized, "unauthorized")
-				return
-			}
-			http.Redirect(w, r, "/login?next="+urlQueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+			unauthorized(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, user)))
 	})
+}
+
+func unauthorized(w http.ResponseWriter, r *http.Request) {
+	if isAPI(r.URL.Path) {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	http.Redirect(w, r, "/login?next="+urlQueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+}
+
+func loggedIn(r *http.Request) bool {
+	_, ok := r.Context().Value(userKey).(string)
+	return ok
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, value string, maxAge int) {

@@ -24,16 +24,16 @@ server/web/dashboards/<your-dir>/
 
 ## API
 
-All URLs below are relative to your dashboard page and need a logged-in session (the browser sends the cookie automatically). Timestamps are unix seconds.
+All URLs below are relative to your dashboard page and need a logged-in session (the browser sends the cookie automatically), unless the owner made the device public. Timestamps are unix seconds.
 
 | Request | Response |
 | --- | --- |
-| `GET api/device` | `{"slug":"wolfgang","name":"Wolfgang's office","last_seen_at":1762700000,"online":true}` |
+| `GET api/device` | `{"slug":"wolfgang","name":"Wolfgang's office","last_seen_at":1762700000,"online":true,"public":false,"logged_in":true}` |
 | `GET api/latest` | `{"ts":1762700000,"temperature":22.4,"humidity":47.2,"rssi":-61}` or `404 {"error":"no_data"}` |
 | `GET api/samples?from=&to=&step=` | `{"from":…,"to":…,"step":300,"points":[{"ts":…,"temperature":22.4,"humidity":47.2}, …]}` |
 | `GET /api/devices` | `[{"slug","name","last_seen_at","online"}, …]` (all rooms) |
 
-- `online` means a sample arrived within the last 180 s.
+- `online` means a sample arrived within the last 180 s. On a public device with `logged_in: false`, link to `/login?next=…` instead of `/` (the overview needs a login).
 - `humidity` can be `null` (sensor missing). `temperature` is always present.
 - `samples`: `from < to` is required. `step` absent or ≤ 60 returns raw rows (one per minute); larger values return averages per `step`-second bucket. Points are ascending by `ts`; gaps mean no data.
 - **Limit: at most 10 000 points per response**, otherwise `400`. Pick a `step` so that `(to - from) / max(step, 60) ≤ 10000` (e.g. 30 days need `step ≥ 300`).

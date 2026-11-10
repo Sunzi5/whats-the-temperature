@@ -74,6 +74,7 @@ ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'
 | New device | `wtt device create --id wtt-a3f9 --slug wolfgang --name "Wolfgang's office"` (prints `secrets.h` defines) |
 | List devices | `wtt device list` |
 | Rename URL | `wtt device set-slug --id wtt-a3f9 --slug wolf` |
+| Public dashboard (no login) | `wtt device set-public --id wtt-a3f9 --public true` |
 | New secret (reflash) | `wtt device rotate-secret --id wtt-a3f9` |
 | Delete device + data | `wtt device delete --id wtt-a3f9` |
 | New friend | `wtt user create --username alice` (prints password) |

@@ -73,11 +73,11 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /{$}", s.requireSession(http.HandlerFunc(s.overview)))
 	mux.Handle("GET /api/devices", s.requireSession(http.HandlerFunc(s.apiDevices)))
-	mux.Handle("GET /d/{slug}", s.requireSession(http.HandlerFunc(s.dashboardRedirect)))
-	mux.Handle("GET /d/{slug}/api/device", s.requireSession(s.withDevice(s.apiDevice)))
-	mux.Handle("GET /d/{slug}/api/latest", s.requireSession(s.withDevice(s.apiLatest)))
-	mux.Handle("GET /d/{slug}/api/samples", s.requireSession(s.withDevice(s.apiSamples)))
-	mux.Handle("GET /d/{slug}/{path...}", s.requireSession(s.withDevice(s.dashboardFile)))
+	mux.Handle("GET /d/{slug}", s.withDeviceAccess(s.dashboardRedirect))
+	mux.Handle("GET /d/{slug}/api/device", s.withDeviceAccess(s.apiDevice))
+	mux.Handle("GET /d/{slug}/api/latest", s.withDeviceAccess(s.apiLatest))
+	mux.Handle("GET /d/{slug}/api/samples", s.withDeviceAccess(s.apiSamples))
+	mux.Handle("GET /d/{slug}/{path...}", s.withDeviceAccess(s.dashboardFile))
 	mux.Handle("GET /{path...}", s.requireSession(http.HandlerFunc(s.staticFile)))
 
 	cop := http.NewCrossOriginProtection()

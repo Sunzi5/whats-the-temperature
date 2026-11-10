@@ -16,6 +16,12 @@ type deviceJSON struct {
 	Online     bool   `json:"online"`
 }
 
+type deviceDetailJSON struct {
+	deviceJSON
+	Public   bool `json:"public"`
+	LoggedIn bool `json:"logged_in"`
+}
+
 type latestJSON struct {
 	TS          int64    `json:"ts"`
 	Temperature float64  `json:"temperature"`
@@ -81,10 +87,26 @@ func (s *Server) apiDevices(w http.ResponseWriter, r *http.Request) {
 
 type deviceHandler func(http.ResponseWriter, *http.Request, store.Device)
 
-func (s *Server) withDevice(h deviceHandler) http.Handler {
+// withDeviceAccess resolves the slug and requires a session unless the device is public.
+// Without a session, unknown and private slugs get the same response.
+func (s *Server) withDeviceAccess(h deviceHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d, err := s.store.DeviceBySlug(r.Context(), r.PathValue("slug"))
-		if errors.Is(err, store.ErrNotFound) {
+		user, err := s.sessionUser(r)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.internalError(w, "session lookup", err)
+			return
+		}
+		d, derr := s.store.DeviceBySlug(r.Context(), r.PathValue("slug"))
+		if derr != nil && !errors.Is(derr, store.ErrNotFound) {
+			s.internalError(w, "device by slug", derr)
+			return
+		}
+		if err != nil && (derr != nil || !d.Public) {
+			unauthorized(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if derr != nil {
 			if isAPI(r.URL.Path) {
 				writeError(w, http.StatusNotFound, "not_found")
 			} else {
@@ -92,16 +114,15 @@ func (s *Server) withDevice(h deviceHandler) http.Handler {
 			}
 			return
 		}
-		if err != nil {
-			s.internalError(w, "device by slug", err)
-			return
+		if err == nil {
+			r = r.WithContext(context.WithValue(r.Context(), userKey, user))
 		}
 		h(w, r, d)
 	})
 }
 
 func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request, d store.Device) {
-	writeJSON(w, http.StatusOK, s.deviceJSON(d))
+	writeJSON(w, http.StatusOK, deviceDetailJSON{deviceJSON: s.deviceJSON(d), Public: d.Public, LoggedIn: loggedIn(r)})
 }
 
 func (s *Server) apiLatest(w http.ResponseWriter, r *http.Request, d store.Device) {

@@ -37,6 +37,10 @@
     document.title = (d.name || d.slug) + " · What's the Temperature";
     $("badge").textContent = d.online ? "online" : "offline";
     $("badge").classList.toggle("online", !!d.online);
+    if (d.public && !d.logged_in) {
+      $("back").textContent = "Log in";
+      $("back").href = "/login?next=" + encodeURIComponent(location.pathname);
+    }
   }
 
   async function loadLatest() {

@@ -10,6 +10,7 @@ CREATE TABLE devices (
   ingest_secret TEXT NOT NULL,
   fw_version    TEXT,
   last_seen_at  INTEGER,
+  public        INTEGER NOT NULL DEFAULT 0,
   created_at    INTEGER NOT NULL
 );
 
