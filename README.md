@@ -43,14 +43,22 @@ Runs behind an existing [nginx-proxy](https://github.com/nginx-proxy/nginx-proxy
 
 1. On the nginx-proxy container set `TRUST_DOWNSTREAM_PROXY=false` (once), so clients cannot spoof `X-Forwarded-Proto`.
 2. Create a DNS record for the domain.
-3. On the VPS:
+3. On the VPS, next to `docker-compose.yml`:
 
    ```sh
-   cp .env.example .env      # set DOMAIN and PROXY_NETWORK
-   docker compose up -d --build
+   cp .env.example .env      # set DOMAIN, PROXY_NETWORK, optionally WTT_VERSION
+   docker compose pull && docker compose up -d
    ```
 
-Devices post over plain HTTP; browsers are redirected to HTTPS. Updates (including merged dashboards): `git pull && docker compose up -d --build`.
+Devices post over plain HTTP; browsers are redirected to HTTPS.
+
+### Releasing
+
+1. Bump `VERSION` (patch: fixes; minor: features, dashboards, new sensor columns; major: breaks old firmware or dashboards), commit, optionally `git tag v<version>`.
+2. `./dockerize.sh` builds `linux/arm64` and pushes `woife5/whats-the-temperature:<version>` and `:latest` to Docker Hub (needs `docker login` once).
+3. On the VPS: `docker compose pull && docker compose up -d`. Take a `wtt backup` first if the release changes the database.
+
+`WTT_VERSION` in `.env` pins a tag (unset = `latest`); rolling back = set the old tag, pull, up. `docker compose exec wtt /wtt version` shows what is running. Locally, `docker compose up -d --build` builds from source instead.
 
 ## Admin
 

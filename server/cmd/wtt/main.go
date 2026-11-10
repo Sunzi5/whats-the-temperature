@@ -20,8 +20,11 @@ import (
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
+var version = "dev"
+
 const usage = `Usage: wtt <command> [flags]
 
+  version
   serve
   healthcheck
   device create --id ID --slug SLUG --name NAME
@@ -65,6 +68,9 @@ func run(args []string, out io.Writer) error {
 	switch cmd {
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)
+		return nil
+	case "version", "--version":
+		fmt.Fprintln(out, version)
 		return nil
 	case "serve":
 		return serve(cfg)
@@ -141,7 +147,7 @@ func serve(cfg config.Config) error {
 	defer stop()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("listening", "addr", cfg.Listen, "db", cfg.DBPath, "dev", cfg.Dev)
+	log.Info("listening", "version", version, "addr", cfg.Listen, "db", cfg.DBPath, "dev", cfg.Dev)
 
 	select {
 	case err := <-errc:
