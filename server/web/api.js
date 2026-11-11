@@ -19,18 +19,24 @@
     return Math.floor(Date.now() / 1000);
   }
 
-  window.wtt = {
+  function client(base) {
+    return {
+      device: () => get(base + "api/device"),
+      latest: () => get(base + "api/latest"),
+      samples({ from, to, step } = {}) {
+        const q = new URLSearchParams({ from: String(from), to: String(to ?? now()) });
+        if (step) q.set("step", String(step));
+        return get(base + "api/samples?" + q);
+      },
+      range(hoursBack, step) {
+        const to = now();
+        return this.samples({ from: to - Math.round(hoursBack * 3600), to, step });
+      },
+    };
+  }
+
+  window.wtt = Object.assign(client(""), {
     devices: () => get("/api/devices"),
-    device: () => get("api/device"),
-    latest: () => get("api/latest"),
-    samples({ from, to, step } = {}) {
-      const q = new URLSearchParams({ from: String(from), to: String(to ?? now()) });
-      if (step) q.set("step", String(step));
-      return get("api/samples?" + q);
-    },
-    range(hoursBack, step) {
-      const to = now();
-      return this.samples({ from: to - Math.round(hoursBack * 3600), to, step });
-    },
-  };
+    of: (slug) => client("/d/" + encodeURIComponent(slug) + "/"),
+  });
 })();

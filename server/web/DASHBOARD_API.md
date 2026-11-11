@@ -49,9 +49,10 @@ await wtt.latest();                          // api/latest, null on no_data
 await wtt.samples({ from, to, step });       // api/samples, `to` defaults to now
 await wtt.range(24, 300);                    // last 24 h, 5-min averages
 await wtt.devices();                         // /api/devices
+await wtt.of("kitchen").latest();            // same helpers for another device
 ```
 
-All helpers redirect to `/login` on `401` and throw on other errors.
+All helpers redirect to `/login` on `401` and throw on other errors. Public dashboards viewed without a login can only read other public devices via `wtt.of`.
 
 ## Minimal example
 
