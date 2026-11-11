@@ -8,13 +8,13 @@ Load is tiny. Maintainability, ease of use and easy extension (new sensors, new 
 
 ### Decisions
 
-- **One device per friend**, each with a readable, changeable slug: `https://<domain>/d/wolfgang/`.
+- **One device per friend**, addressed by its fixed id with an automatic standard view: `https://<domain>/device/wtt-a3f9/`.
 - **Viewer auth: one login per friend** (username + password, set by the owner via CLI), long-lived session cookie. Every logged-in user sees every device. No roles, no per-device permissions.
-- **Public dashboards:** a device can be marked public via CLI; its dashboard and view API then work without login. Unknown and private slugs look the same without a session.
+- **Public flags:** devices and dashboards each have an independent public flag (CLI). A public device's view and data work without login; a public dashboard only makes the page public, its data still follows each device's flag. Unknown and private devices/dashboards look the same without a session.
 - **Device auth: HMAC-SHA256 over the request body**, keyed with a per-device ingest secret compiled into the firmware. The secret never travels. The **server stamps each sample with its own clock on receipt**, so the device needs no NTP.
 - **Device transport: plain HTTP.** TLS on the ESP8266 is not worth the heap and trust-anchor trouble for room temperatures. Readings are tamper-proof but not confidential on the wire, and could be replayed. Accepted. Everything else is HTTPS-only (§4.3).
 - **One container, one SQLite file.** nginx-proxy serves the host on HTTP and HTTPS (`HTTPS_METHOD=noredirect`), both forwarded to the same app.
-- **Custom dashboards live in the repo**, one directory per friend, claiming device ids via a small manifest. Friends open PRs; the owner reviews that they only touch their own directory. Merged dashboards go live with the next image build/deploy.
+- **Custom dashboards live in the repo**, one folder each, served at `/d/<folder>/`, decoupled from devices (a dashboard can show any devices). Friends open PRs; the owner reviews that they only touch their own directory. Merged dashboards go live with the next image build/deploy.
 - **Storage: SQLite**, versioned migrations applied at startup.
 - **Frontend: vanilla HTML/CSS/JS**, no build step, no CDN; vendored uPlot; everything embedded in the Go binary.
 - **WiFi compiled in** at flash time: the friend's network plus the owner's guest network as fallback. Changing WiFi = reflash.
@@ -44,9 +44,8 @@ Delete `api/` (Rust prototype, nothing to keep).
 │       ├── login.html, index.html   # login page, overview of all devices
 │       ├── api.js            # tiny fetch helper shared by all dashboards
 │       ├── lib/              # vendored uPlot
-│       ├── dashboards/
-│       │   ├── default/      # used when no custom dashboard claims the device
-│       │   └── <dir>/        # one per friend: dashboard.json + index.html + assets
+│       ├── device/           # standard device view, served at /device/<id>/
+│       ├── dashboards/<name>/ # custom dashboards: index.html + assets, served at /d/<name>/
 │       └── DASHBOARD_API.md  # the contract friends code against
 └── collector/                # PlatformIO project (Wemos D1 mini)
     ├── include/secrets.h.example
@@ -61,12 +60,11 @@ Delete `api/` (Rust prototype, nothing to keep).
 ```sql
 CREATE TABLE devices (
   id            TEXT PRIMARY KEY,      -- e.g. "wtt-a3f9", fixed, compiled into firmware
-  slug          TEXT NOT NULL UNIQUE,  -- URL name, e.g. "wolfgang", [a-z0-9-]{2,32}, changeable
-  name          TEXT NOT NULL,         -- "Wolfgang's office"
+  name          TEXT NOT NULL,         -- "Wolfgang's office", changeable
   ingest_secret TEXT NOT NULL,
   fw_version    TEXT,                  -- from the last sample
   last_seen_at  INTEGER,               -- unix seconds
-  public        INTEGER NOT NULL DEFAULT 0,  -- 1 = dashboard viewable without login
+  public        INTEGER NOT NULL DEFAULT 0,  -- 1 = view + data without login
   created_at    INTEGER NOT NULL
 );
 
@@ -129,31 +127,31 @@ X-Signature:  lowercase hex HMAC-SHA256(key = ingest_secret, msg = raw body byte
 
 nginx-proxy forwards HTTP and HTTPS to the same app; the app sees the scheme in `X-Forwarded-Proto` (trustworthy because nginx-proxy runs with `TRUST_DOWNSTREAM_PROXY=false`, §7).
 
-- **Everything requires a session** except `POST /api/v1/ingest`, `GET /healthz`, `GET /login`, `POST /login`, the static assets of the login page, `/api.js`, `/lib/*` and public devices' `/d/<slug>/…`. Missing/invalid session: API → `401`, pages → redirect to `/login`. This check is the actual protection, independent of the scheme.
+- **Everything requires a session** except `POST /api/v1/ingest`, `GET /healthz`, `GET /login`, `POST /login`, the static assets of the login page, `/api.js`, `/lib/*`, `/api/session`, public devices' `/device/<id>/…` and `/api/devices/<id>/…`, and public dashboards' `/d/<name>/…`. Missing/invalid session: API → `401`, pages → redirect to `/login`. This check is the actual protection, independent of the scheme.
 - **HTTP requests** to anything other than ingest and healthz → `301` to HTTPS. `POST /login` over HTTP is rejected.
 - **Session cookie:** random 32 bytes, `HttpOnly; Secure; SameSite=Lax; Path=/`, valid 1 year. Because of `Secure` the browser never sends it over HTTP, so no HTTP request is ever authenticated.
 - **Login:** form on `/login`, password checked against the PBKDF2 hash. Failed attempts are throttled in memory per username and per IP (e.g. 5 per 15 min). `POST /logout` deletes the session. State-changing POSTs check the `Origin` header.
 - **Headers everywhere:** `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`; `Strict-Transport-Security` on HTTPS (nginx-proxy disables its own in `noredirect` mode); `Cache-Control: no-store` on authenticated responses. No inline scripts in dashboards.
 
-### 4.4 View API and dashboards (session required)
-
-Dashboards use **relative** URLs, so they work under any slug.
+### 4.4 View API and dashboards
 
 ```
-GET /                           -> overview: all devices with name, online badge, latest values, link
-GET /api/devices                -> [{"slug","name","last_seen_at","online"}, ...]
-GET /d/<slug>/                  -> dashboard index.html (custom dir claiming this device, else default)
-GET /d/<slug>/<asset>           -> other files from that dashboard directory
-GET /d/<slug>/api/device        -> {"slug","name","last_seen_at","online"}   online = seen within 180 s
-GET /d/<slug>/api/latest        -> {"ts","temperature","humidity","rssi"} | 404 {"error":"no_data"}
-GET /d/<slug>/api/samples?from=&to=&step=
-                                -> {"from","to","step","points":[{"ts","temperature","humidity"},...]}
-GET /api.js, /lib/**            -> shared static assets
+GET /                               -> overview: devices + dashboards                  (session)
+GET /api/devices                    -> [{"id","name","last_seen_at","online","latest"}] (session)
+GET /api/dashboards                 -> [{"name","public"}]                              (session)
+GET /api/session                    -> {"logged_in"}                                    (always)
+GET /device/<id>/[<asset>]          -> standard device view                  (session or public device)
+GET /api/devices/<id>               -> {"id","name","last_seen_at","online","public","logged_in"}
+GET /api/devices/<id>/latest        -> {"ts","temperature","humidity","rssi"} | 404 {"error":"no_data"}
+GET /api/devices/<id>/samples?from=&to=&step=
+                                    -> {"from","to","step","points":[{"ts","temperature","humidity"},...]}
+GET /d/<name>/[<asset>]             -> files of web/dashboards/<name>/       (session or public dashboard)
+GET /api.js, /lib/**                -> shared static assets
 ```
 
-- Unknown slug → `404`.
+- `online` = seen within 180 s. Unknown device/dashboard with a session → `404`; without a session identical to a private one (`401` / redirect to login).
 - `samples`: `from < to`; at most 10 000 points per response, else `400`. `step` absent or ≤ 60 → raw rows; larger → averages per `step`-second bucket (done in Go). Ascending by `ts`.
-- **Dashboard resolution:** at startup, read `web/dashboards/*/dashboard.json` (`{"devices":["wtt-a3f9"]}`, by device id so slug changes don't matter) into `device → directory`. A device claimed twice → refuse to start. Unclaimed → `default/`.
+- **Dashboards:** every `web/dashboards/<name>/` with `index.html` and a name matching `[a-z0-9-]{2,32}` is a dashboard; others are ignored. Public flags live in `dashboards(name, public)`; no row = private.
 
 ### 4.5 CLI
 
@@ -161,12 +159,15 @@ GET /api.js, /lib/**            -> shared static assets
 wtt serve
 wtt healthcheck                                          # for the compose healthcheck (distroless has no curl)
 
-wtt device create --id wtt-a3f9 --slug wolfgang --name "Wolfgang's office"   # prints firmware #defines
-wtt device list                                          # incl. slug, last seen, fw
-wtt device set-slug --id wtt-a3f9 --slug wolf            # old URL stops working immediately
-wtt device set-public --id wtt-a3f9 --public true        # dashboard viewable without login
+wtt device create --id wtt-a3f9 --name "Wolfgang's office"   # prints firmware #defines
+wtt device list                                          # incl. last seen, fw
+wtt device set-name --id wtt-a3f9 --name "Wolf's den"
+wtt device set-public --id wtt-a3f9 --public true        # view + data without login
 wtt device delete --id wtt-a3f9
 wtt device rotate-secret --id wtt-a3f9                   # reflash required
+
+wtt dashboard list                                       # embedded dashboards + public flag
+wtt dashboard set-public --name alice --public true      # page only; data follows device flags
 
 wtt user create --username alice                         # prints a generated password
 wtt user list
@@ -191,15 +192,15 @@ All changes take effect immediately on the running server (same DB file).
 - Ingest: valid; wrong secret; tampered body; unknown device → same `401`; oversized → `413`; validation → `400`; missing optional fields accepted.
 - Store: migrations on empty and on existing DB; duplicate sample ignored; bucket averaging on a fixed dataset; cascade deletes.
 - Auth: every registered route without a session → `401`/redirect, except the allow-list in §4.3; login over HTTP rejected; wrong password → no cookie; throttling kicks in; logout and `logout-all` invalidate sessions; expired session rejected; cookie always has `Secure`, `HttpOnly`, `SameSite`.
-- HTTP end to end: ingest → `latest`/`samples`; ingest never returns sample data; HTTP → `301` except ingest/healthz; unknown slug → `404`; slug change takes effect; dashboard resolution incl. duplicate claim.
+- HTTP end to end: ingest → `latest`/`samples`; ingest never returns sample data; HTTP → `301` except ingest/healthz; public/private/unknown devices and dashboards behave as in §4.4; dashboard folders not served directly.
 
 ---
 
 ## 5. Frontend
 
-- **Login page** and **overview** (`/`): one tile per device with name, online badge and current values, linking to `/d/<slug>/`. Logout button.
-- **`api.js`**: `wtt.device()`, `wtt.latest()`, `wtt.samples({from,to,step})`, `wtt.range(hoursBack, step)`; all relative to the current page.
-- **Default dashboard:** device name + online badge, two "now" tiles with "updated N s ago", ranges `1h / 24h / 7d / 30d` (raw / 300 / 1800 / 3600 s), two uPlot charts with shared x-axis, auto-refresh, empty state, link back to the overview. Dark/light via `prefers-color-scheme`. Works at 375 px.
+- **Login page** and **overview** (`/`): one tile per device with name, online badge and current values, linking to `/device/<id>/`, plus a list of dashboards. Logout button.
+- **`api.js`**: `wtt.devices()`, `wtt.dashboards()`, `wtt.session()`, `wtt.of(id)` → `device()`, `latest()`, `samples({from,to,step})`, `range(hoursBack, step)`; `of` returns `null` on 401/404.
+- **Device view:** device name + online badge, two "now" tiles with "updated N s ago", ranges `1h / 24h / 7d / 30d` (raw / 300 / 1800 / 3600 s), two uPlot charts with shared x-axis, auto-refresh, empty state, link back to the overview (or "Log in" when not logged in). Dark/light via `prefers-color-scheme`. Works at 375 px.
 - **`DASHBOARD_API.md`**: directory contract, JSON shapes, limits, local dev with `WTT_DEV=true` and `samples seed`, PR process (only touch your own directory; live after next deploy), a minimal example.
 
 ---
@@ -286,7 +287,7 @@ Each step leaves the repo building and tests passing.
 2. Server core: config, store + migrations, `serve` + `/healthz`, CLI `device *`, `samples seed`, `backup`; store tests.
 3. Ingest + HMAC, tests, `scripts/sign.sh`.
 4. Auth: users, sessions, login/logout, HTTP/HTTPS rules, CLI `user *`; auth tests.
-5. View API, dashboard resolution, static serving, headers; overview, `api.js`, default dashboard; `DASHBOARD_API.md`.
+5. View API, dashboards, static serving, headers; overview, `api.js`, device view; `DASHBOARD_API.md`.
 6. Firmware against the local dev server; force failures and confirm restart/recovery; run overnight.
 7. `Dockerfile`, `docker-compose.yml`, `.env.example`; deploy; verify (§9); point one real collector at the server.
 
@@ -299,8 +300,8 @@ Each step leaves the repo building and tests passing.
 - One changed byte in a signed body → `401`, nothing stored.
 - Server down ~10 min: device logs errors, restarts, resumes within ~90 s of the server returning.
 - Without a session, no route returns sample data or dashboards (over HTTP or HTTPS); with a session, every device is visible.
-- `curl -i http://<domain>/d/wolfgang/` → `301` to HTTPS; `curl -i -X POST http://<domain>/api/v1/ingest` → `4xx` from `wtt`, not a redirect; `curl -i http://<domain>/d/wolfgang/ -H 'X-Forwarded-Proto: https'` still → `301`.
-- `wtt user create` / `set-slug` via `docker compose exec` take effect without a restart.
+- `curl -i http://<domain>/device/wtt-a3f9/` → `301` to HTTPS; `curl -i -X POST http://<domain>/api/v1/ingest` → `4xx` from `wtt`, not a redirect; `curl -i http://<domain>/device/wtt-a3f9/ -H 'X-Forwarded-Proto: https'` still → `301`.
+- `wtt user create` / `set-public` via `docker compose exec` take effect without a restart.
 - `docker compose up -d` on an empty volume starts healthy with no manual steps.
-- Overview and default dashboard usable at 375 px without horizontal scrolling.
+- Overview and device view usable at 375 px without horizontal scrolling.
 - Free heap on Serial does not trend down over 24 h.

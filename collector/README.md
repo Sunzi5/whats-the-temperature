@@ -35,7 +35,7 @@ pio device monitor         # serial log, 115200 baud
 
 ## Provisioning a device (owner)
 
-1. On the server: `wtt device create --id wtt-a3f9 --slug alice --name "Alice's room"`. It prints the `DEVICE_ID`/`DEVICE_SECRET` defines.
+1. On the server: `wtt device create --id wtt-a3f9 --name "Alice's room"`. It prints the `DEVICE_ID`/`DEVICE_SECRET` defines.
 2. `cp include/secrets.h.example include/secrets.h`, paste the defines, set `API_HOST` (and `API_PORT` if not 80), and fill `WIFI_NETWORKS`: the friend's network first, the owner's guest network last.
 3. Flash. Keep a copy of that `secrets.h` per device outside the repo (`include/secrets.h` is gitignored).
 4. Hand over. Values are correct from the first minute.

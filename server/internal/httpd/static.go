@@ -1,9 +1,8 @@
 package httpd
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -13,43 +12,20 @@ import (
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
-const defaultDashboard = "default"
-
-type manifest struct {
-	Devices []string `json:"devices"`
-}
-
-// LoadDashboards maps device ids to the dashboard directory claiming them.
-func LoadDashboards(web fs.FS) (map[string]string, error) {
-	if _, err := fs.Stat(web, path.Join("dashboards", defaultDashboard, "index.html")); err != nil {
-		return nil, fmt.Errorf("default dashboard: %w", err)
-	}
-	files, err := fs.Glob(web, "dashboards/*/dashboard.json")
+// LoadDashboards returns the sorted names of all dashboard directories with an index.html.
+// Directories with an invalid name are ignored.
+func LoadDashboards(web fs.FS) ([]string, error) {
+	files, err := fs.Glob(web, "dashboards/*/index.html")
 	if err != nil {
 		return nil, err
 	}
-	claims := map[string]string{}
+	var names []string
 	for _, f := range files {
-		dir := path.Base(path.Dir(f))
-		b, err := fs.ReadFile(web, f)
-		if err != nil {
-			return nil, err
-		}
-		var m manifest
-		if err := json.Unmarshal(b, &m); err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
-		}
-		if _, err := fs.Stat(web, path.Join("dashboards", dir, "index.html")); err != nil {
-			return nil, fmt.Errorf("dashboard %q has no index.html", dir)
-		}
-		for _, id := range m.Devices {
-			if prev, ok := claims[id]; ok {
-				return nil, fmt.Errorf("device %q claimed by dashboards %q and %q", id, prev, dir)
-			}
-			claims[id] = dir
+		if name := path.Base(path.Dir(f)); store.ValidDashboardName(name) {
+			names = append(names, name)
 		}
 	}
-	return claims, nil
+	return names, nil
 }
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
@@ -88,29 +64,57 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) staticFile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("path")
-	if name == "login.html" || name == "dashboards" || strings.HasPrefix(name, "dashboards/") || strings.HasSuffix(name, ".md") {
+	top, _, _ := strings.Cut(name, "/")
+	if name == "login.html" || top == "dashboards" || top == "device" || strings.HasSuffix(name, ".md") {
 		http.NotFound(w, r)
 		return
 	}
 	s.serveFile(w, r, name)
 }
 
-func (s *Server) dashboardRedirect(w http.ResponseWriter, r *http.Request, _ store.Device) {
+func slashRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
 }
 
-func (s *Server) dashboardDir(d store.Device) string {
-	if dir, ok := s.dashboards[d.ID]; ok {
-		return dir
-	}
-	return defaultDashboard
+func (s *Server) deviceFile(w http.ResponseWriter, r *http.Request, _ store.Device) {
+	s.serveFile(w, r, "device/"+r.PathValue("path"))
 }
 
-func (s *Server) dashboardFile(w http.ResponseWriter, r *http.Request, d store.Device) {
-	name := r.PathValue("path")
-	if name == "dashboard.json" {
-		http.NotFound(w, r)
-		return
-	}
-	s.serveFile(w, r, path.Join("dashboards", s.dashboardDir(d))+"/"+name)
+// withDashboardAccess requires a session unless the dashboard is public.
+// Without a session, unknown and private dashboards get the same response.
+func (s *Server) withDashboardAccess(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, err := s.sessionUser(r)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.internalError(w, "session lookup", err)
+			return
+		}
+		name := r.PathValue("name")
+		exists := s.dashboards[name]
+		public := false
+		if exists && err != nil {
+			var perr error
+			if public, perr = s.store.DashboardPublic(r.Context(), name); perr != nil {
+				s.internalError(w, "dashboard public", perr)
+				return
+			}
+		}
+		if err != nil && !public {
+			unauthorized(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if !exists {
+			http.NotFound(w, r)
+			return
+		}
+		if err == nil {
+			r = r.WithContext(context.WithValue(r.Context(), userKey, user))
+		}
+		h(w, r)
+	})
+}
+
+func (s *Server) dashboardFile(w http.ResponseWriter, r *http.Request) {
+	s.serveFile(w, r, "dashboards/"+r.PathValue("name")+"/"+r.PathValue("path"))
 }

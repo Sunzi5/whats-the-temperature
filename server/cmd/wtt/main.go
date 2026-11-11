@@ -27,12 +27,14 @@ const usage = `Usage: wtt <command> [flags]
   version
   serve
   healthcheck
-  device create --id ID --slug SLUG --name NAME
+  device create --id ID --name NAME
   device list
-  device set-slug --id ID --slug SLUG
+  device set-name --id ID --name NAME
   device set-public --id ID --public true|false
   device delete --id ID
   device rotate-secret --id ID
+  dashboard list
+  dashboard set-public --name NAME --public true|false
   user create --username NAME
   user list
   user set-password --username NAME
@@ -86,11 +88,13 @@ func run(args []string, out io.Writer) error {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	c := &cli{st: st, out: out, cfg: cfg}
+	c := &cli{st: st, out: out, cfg: cfg, web: wtt.Web()}
 
 	switch cmd {
 	case "device":
 		return c.device(ctx, rest[0], rest[1:])
+	case "dashboard":
+		return c.dashboard(ctx, rest[0], rest[1:])
 	case "user":
 		return c.user(ctx, rest[0], rest[1:])
 	case "samples":

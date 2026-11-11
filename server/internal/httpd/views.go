@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
 type deviceJSON struct {
-	Slug       string `json:"slug"`
+	ID         string `json:"id"`
 	Name       string `json:"name"`
 	LastSeenAt *int64 `json:"last_seen_at"`
 	Online     bool   `json:"online"`
@@ -43,7 +45,7 @@ type samplesJSON struct {
 
 func (s *Server) deviceJSON(d store.Device) deviceJSON {
 	online := d.LastSeenAt != nil && s.Now().Unix()-*d.LastSeenAt <= onlineWindow
-	return deviceJSON{Slug: d.Slug, Name: d.Name, LastSeenAt: d.LastSeenAt, Online: online}
+	return deviceJSON{ID: d.ID, Name: d.Name, LastSeenAt: d.LastSeenAt, Online: online}
 }
 
 func (s *Server) latest(ctx context.Context, d store.Device) (*latestJSON, error) {
@@ -85,10 +87,29 @@ func (s *Server) apiDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+type dashboardJSON struct {
+	Name   string `json:"name"`
+	Public bool   `json:"public"`
+}
+
+func (s *Server) apiDashboards(w http.ResponseWriter, r *http.Request) {
+	flags, err := s.store.DashboardFlags(r.Context())
+	if err != nil {
+		s.internalError(w, "dashboard flags", err)
+		return
+	}
+	out := make([]dashboardJSON, 0, len(s.dashboards))
+	for name := range s.dashboards {
+		out = append(out, dashboardJSON{Name: name, Public: flags[name]})
+	}
+	slices.SortFunc(out, func(a, b dashboardJSON) int { return strings.Compare(a.Name, b.Name) })
+	writeJSON(w, http.StatusOK, out)
+}
+
 type deviceHandler func(http.ResponseWriter, *http.Request, store.Device)
 
-// withDeviceAccess resolves the slug and requires a session unless the device is public.
-// Without a session, unknown and private slugs get the same response.
+// withDeviceAccess resolves the device id and requires a session unless the device is public.
+// Without a session, unknown and private devices get the same response.
 func (s *Server) withDeviceAccess(h deviceHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, err := s.sessionUser(r)
@@ -96,9 +117,9 @@ func (s *Server) withDeviceAccess(h deviceHandler) http.Handler {
 			s.internalError(w, "session lookup", err)
 			return
 		}
-		d, derr := s.store.DeviceBySlug(r.Context(), r.PathValue("slug"))
+		d, derr := s.store.Device(r.Context(), r.PathValue("id"))
 		if derr != nil && !errors.Is(derr, store.ErrNotFound) {
-			s.internalError(w, "device by slug", derr)
+			s.internalError(w, "device", derr)
 			return
 		}
 		if err != nil && (derr != nil || !d.Public) {

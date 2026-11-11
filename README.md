@@ -14,13 +14,13 @@ Requires Go ≥ 1.27.
 ```sh
 cd server
 export WTT_DEV=true WTT_DB_PATH=./dev.db
-go run ./cmd/wtt device create --id wtt-a3f9 --slug wolfgang --name "Wolfgang's office"
+go run ./cmd/wtt device create --id wtt-a3f9 --name "Wolfgang's office"
 go run ./cmd/wtt user create --username alice          # prints the password
 go run ./cmd/wtt samples seed --device wtt-a3f9 --days 7
 go run ./cmd/wtt serve
 ```
 
-Open <http://localhost:8080> and log in. Post a live sample with the secret printed by `device create`:
+Open <http://localhost:8080> and log in. Device views live at `/device/<id>/`, custom dashboards (`server/web/dashboards/<name>/`, see [DASHBOARD_API.md](server/web/DASHBOARD_API.md)) at `/d/<name>/`. Post a live sample with the secret printed by `device create`:
 
 ```sh
 scripts/sign.sh wtt-a3f9 <secret>                      # default body and http://localhost:8080
@@ -71,10 +71,12 @@ ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'
 
 | Task | Command |
 | --- | --- |
-| New device | `wtt device create --id wtt-a3f9 --slug wolfgang --name "Wolfgang's office"` (prints `secrets.h` defines) |
+| New device | `wtt device create --id wtt-a3f9 --name "Wolfgang's office"` (prints `secrets.h` defines) |
 | List devices | `wtt device list` |
-| Rename URL | `wtt device set-slug --id wtt-a3f9 --slug wolf` |
-| Public dashboard (no login) | `wtt device set-public --id wtt-a3f9 --public true` |
+| Rename device | `wtt device set-name --id wtt-a3f9 --name "Wolf's den"` |
+| Public device view + data (no login) | `wtt device set-public --id wtt-a3f9 --public true` |
+| List dashboards | `wtt dashboard list` |
+| Public dashboard page (data still per device) | `wtt dashboard set-public --name alice --public true` |
 | New secret (reflash) | `wtt device rotate-secret --id wtt-a3f9` |
 | Delete device + data | `wtt device delete --id wtt-a3f9` |
 | New friend | `wtt user create --username alice` (prints password) |

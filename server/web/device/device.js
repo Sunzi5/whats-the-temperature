@@ -2,6 +2,8 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
+  const id = decodeURIComponent(location.pathname.split("/")[2] || "");
+  const dev = wtt.of(id);
   const series = [
     { key: "temperature", el: "chart-temperature", label: "Temperature", unit: " °C", digits: 1, color: "#ef4444" },
     { key: "humidity", el: "chart-humidity", label: "Humidity", unit: " %", digits: 0, color: "#3b82f6" },
@@ -32,19 +34,23 @@
   }
 
   async function loadDevice() {
-    const d = await wtt.device();
-    $("name").textContent = d.name || d.slug;
-    document.title = (d.name || d.slug) + " · What's the Temperature";
+    const d = await dev.device();
+    if (!d) {
+      $("name").textContent = "Unknown room";
+      return;
+    }
+    $("name").textContent = d.name || d.id;
+    document.title = (d.name || d.id) + " · What's the Temperature";
     $("badge").textContent = d.online ? "online" : "offline";
     $("badge").classList.toggle("online", !!d.online);
-    if (d.public && !d.logged_in) {
+    if (!d.logged_in) {
       $("back").textContent = "Log in";
       $("back").href = "/login?next=" + encodeURIComponent(location.pathname);
     }
   }
 
   async function loadLatest() {
-    const l = await wtt.latest();
+    const l = await dev.latest();
     $("now-temperature").textContent = fmt(l && l.temperature, 1, " °C");
     $("now-humidity").textContent = fmt(l && l.humidity, 0, " %");
     latestTs = l ? l.ts : null;
@@ -89,7 +95,7 @@
   }
 
   async function loadSamples() {
-    data = await wtt.range(range.hours, range.step);
+    data = await dev.range(range.hours, range.step);
     draw();
   }
 

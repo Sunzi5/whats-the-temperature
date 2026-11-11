@@ -24,9 +24,9 @@ func openTest(t *testing.T) (*Store, string) {
 
 func ptr[T any](v T) *T { return &v }
 
-func addDevice(t *testing.T, s *Store, id, slug string) {
+func addDevice(t *testing.T, s *Store, id string) {
 	t.Helper()
-	if err := s.CreateDevice(ctx, Device{ID: id, Slug: slug, Name: id, IngestSecret: "secret", CreatedAt: 1}); err != nil {
+	if err := s.CreateDevice(ctx, Device{ID: id, Name: id, IngestSecret: "secret", CreatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -41,7 +41,7 @@ func TestMigrateEmpty(t *testing.T) {
 
 func TestMigrateExisting(t *testing.T) {
 	s, path := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
+	addDevice(t, s, "wtt-1")
 	s.Close()
 
 	s2, err := Open(path)
@@ -67,7 +67,7 @@ func TestMigrateFromVersionZeroWithPartialSchema(t *testing.T) {
 	if _, err := db.Exec(migrations[0] + "PRAGMA user_version = 1;"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO devices (id, slug, name, ingest_secret, created_at) VALUES ('a','aa','A','s',1)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO devices (id, name, ingest_secret, created_at) VALUES ('a','A','s',1)`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -96,7 +96,7 @@ func TestRefuseNewerDatabase(t *testing.T) {
 
 func TestDuplicateSampleIgnored(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
+	addDevice(t, s, "wtt-1")
 	if err := s.InsertSample(ctx, "wtt-1", Sample{TS: 100, Temperature: 20}, ptr("1.0")); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestDuplicateSampleIgnored(t *testing.T) {
 
 func TestBucketAveraging(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
+	addDevice(t, s, "wtt-1")
 	data := []Sample{
 		{TS: 0, Temperature: 10, Humidity: ptr(40.0)},
 		{TS: 60, Temperature: 20},
@@ -150,7 +150,7 @@ func TestBucketAveraging(t *testing.T) {
 
 func TestCascadeDeletes(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
+	addDevice(t, s, "wtt-1")
 	s.InsertSample(ctx, "wtt-1", Sample{TS: 1, Temperature: 20}, nil)
 	if err := s.DeleteDevice(ctx, "wtt-1"); err != nil {
 		t.Fatal(err)
@@ -191,30 +191,47 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-func TestDeviceConflictsAndSlug(t *testing.T) {
+func TestDeviceConflictAndName(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
-	if err := s.CreateDevice(ctx, Device{ID: "wtt-2", Slug: "one", Name: "x", IngestSecret: "s", CreatedAt: 1}); !errors.Is(err, ErrConflict) {
+	addDevice(t, s, "wtt-1")
+	if err := s.CreateDevice(ctx, Device{ID: "wtt-1", Name: "x", IngestSecret: "s", CreatedAt: 1}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v", err)
 	}
-	addDevice(t, s, "wtt-2", "two")
-	if err := s.SetSlug(ctx, "wtt-2", "one"); !errors.Is(err, ErrConflict) {
+	if err := s.SetName(ctx, "nope", "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
-	if err := s.SetSlug(ctx, "nope", "x1"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v", err)
-	}
-	if err := s.SetSlug(ctx, "wtt-2", "deux"); err != nil {
+	if err := s.SetName(ctx, "wtt-1", "Kitchen"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeviceBySlug(ctx, "two"); !errors.Is(err, ErrNotFound) {
-		t.Fatal("old slug still resolves")
+	if d, _ := s.Device(ctx, "wtt-1"); d.Name != "Kitchen" {
+		t.Fatalf("name = %q", d.Name)
+	}
+}
+
+func TestDashboardFlags(t *testing.T) {
+	s, _ := openTest(t)
+	if p, err := s.DashboardPublic(ctx, "alice"); err != nil || p {
+		t.Fatalf("no row: %v %v", p, err)
+	}
+	for _, p := range []bool{true, false, true} {
+		if err := s.SetDashboardPublic(ctx, "alice", p); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.DashboardPublic(ctx, "alice"); err != nil || got != p {
+			t.Fatalf("public = %v, %v", got, err)
+		}
+	}
+	if m, err := s.DashboardFlags(ctx); err != nil || len(m) != 1 || !m["alice"] {
+		t.Fatalf("flags = %v, %v", m, err)
+	}
+	if ValidDashboardName("No Caps") || !ValidDashboardName("alice-2") {
+		t.Fatal("name validation")
 	}
 }
 
 func TestBackup(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
+	addDevice(t, s, "wtt-1")
 	dst := filepath.Join(t.TempDir(), "backup.db")
 	if err := s.Backup(ctx, dst); err != nil {
 		t.Fatal(err)
@@ -231,7 +248,7 @@ func TestBackup(t *testing.T) {
 
 func TestBucketAlignment(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
+	addDevice(t, s, "wtt-1")
 	for _, sm := range []Sample{
 		{TS: 3599, Temperature: 1, Humidity: ptr(10.0)},
 		{TS: 3600, Temperature: 2},
@@ -273,8 +290,8 @@ func compactedUntil(t *testing.T, s *Store) string {
 
 func TestCompact(t *testing.T) {
 	s, _ := openTest(t)
-	addDevice(t, s, "wtt-1", "one")
-	addDevice(t, s, "wtt-2", "two")
+	addDevice(t, s, "wtt-1")
+	addDevice(t, s, "wtt-2")
 	const day = 86400
 	base := int64(1000 * day)
 	rssi := ptr(int64(-60))

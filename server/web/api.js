@@ -1,15 +1,17 @@
 (function () {
   "use strict";
 
-  async function get(url) {
+  function toLogin() {
+    window.location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
+  }
+
+  // get fetches JSON. With soft set, 401 and 404 resolve to null instead of redirecting.
+  async function get(url, soft) {
     const res = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (soft && (res.status === 401 || res.status === 404)) return null;
     if (res.status === 401) {
-      window.location.href = "/login";
+      toLogin();
       throw new Error("unauthorized");
-    }
-    if (res.status === 404) {
-      const body = await res.json().catch(() => ({}));
-      if (body.error === "no_data") return null;
     }
     if (!res.ok) throw new Error(url + ": HTTP " + res.status);
     return res.json();
@@ -19,14 +21,15 @@
     return Math.floor(Date.now() / 1000);
   }
 
-  function client(base) {
+  function of(id) {
+    const base = "/api/devices/" + encodeURIComponent(id);
     return {
-      device: () => get(base + "api/device"),
-      latest: () => get(base + "api/latest"),
+      device: () => get(base, true),
+      latest: () => get(base + "/latest", true),
       samples({ from, to, step } = {}) {
         const q = new URLSearchParams({ from: String(from), to: String(to ?? now()) });
         if (step) q.set("step", String(step));
-        return get(base + "api/samples?" + q);
+        return get(base + "/samples?" + q, true);
       },
       range(hoursBack, step) {
         const to = now();
@@ -35,8 +38,10 @@
     };
   }
 
-  window.wtt = Object.assign(client(""), {
+  window.wtt = {
     devices: () => get("/api/devices"),
-    of: (slug) => client("/d/" + encodeURIComponent(slug) + "/"),
-  });
+    dashboards: () => get("/api/dashboards"),
+    session: () => get("/api/session"),
+    of,
+  };
 })();

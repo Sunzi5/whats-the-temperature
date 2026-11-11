@@ -7,17 +7,12 @@ import (
 	"regexp"
 )
 
-var (
-	slugRe = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
-	idRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-)
+var idRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-func ValidSlug(s string) bool     { return slugRe.MatchString(s) }
 func ValidDeviceID(s string) bool { return idRe.MatchString(s) }
 
 type Device struct {
 	ID           string
-	Slug         string
 	Name         string
 	IngestSecret string
 	FWVersion    *string
@@ -26,13 +21,13 @@ type Device struct {
 	CreatedAt    int64
 }
 
-const deviceCols = `id, slug, name, ingest_secret, fw_version, last_seen_at, public, created_at`
+const deviceCols = `id, name, ingest_secret, fw_version, last_seen_at, public, created_at`
 
 func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var fw sql.NullString
 	var seen sql.NullInt64
-	err := row.Scan(&d.ID, &d.Slug, &d.Name, &d.IngestSecret, &fw, &seen, &d.Public, &d.CreatedAt)
+	err := row.Scan(&d.ID, &d.Name, &d.IngestSecret, &fw, &seen, &d.Public, &d.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -47,8 +42,8 @@ func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 
 func (s *Store) CreateDevice(ctx context.Context, d Device) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO devices (id, slug, name, ingest_secret, created_at) VALUES (?, ?, ?, ?, ?)`,
-		d.ID, d.Slug, d.Name, d.IngestSecret, d.CreatedAt)
+		`INSERT INTO devices (id, name, ingest_secret, created_at) VALUES (?, ?, ?, ?)`,
+		d.ID, d.Name, d.IngestSecret, d.CreatedAt)
 	if isConstraint(err) {
 		return ErrConflict
 	}
@@ -59,12 +54,8 @@ func (s *Store) Device(ctx context.Context, id string) (Device, error) {
 	return scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE id = ?`, id))
 }
 
-func (s *Store) DeviceBySlug(ctx context.Context, slug string) (Device, error) {
-	return scanDevice(s.db.QueryRowContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE slug = ?`, slug))
-}
-
 func (s *Store) Devices(ctx context.Context) ([]Device, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceCols+` FROM devices ORDER BY name, slug`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deviceCols+` FROM devices ORDER BY name, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -80,8 +71,8 @@ func (s *Store) Devices(ctx context.Context) ([]Device, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) SetSlug(ctx context.Context, id, slug string) error {
-	return affected(s.db.ExecContext(ctx, `UPDATE devices SET slug = ? WHERE id = ?`, slug, id))
+func (s *Store) SetName(ctx context.Context, id, name string) error {
+	return affected(s.db.ExecContext(ctx, `UPDATE devices SET name = ? WHERE id = ?`, name, id))
 }
 
 func (s *Store) SetSecret(ctx context.Context, id, secret string) error {

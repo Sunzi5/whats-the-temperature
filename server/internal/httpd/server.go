@@ -26,7 +26,7 @@ const (
 type Server struct {
 	store      *store.Store
 	web        fs.FS
-	dashboards map[string]string
+	dashboards map[string]bool
 	login      *template.Template
 	dev        bool
 	log        *slog.Logger
@@ -38,9 +38,16 @@ type Server struct {
 
 // New builds the HTTP server. web is the frontend rooted at the web directory.
 func New(st *store.Store, web fs.FS, dev bool, log *slog.Logger) (*Server, error) {
-	dashboards, err := LoadDashboards(web)
+	if _, err := fs.Stat(web, "device/index.html"); err != nil {
+		return nil, fmt.Errorf("device view: %w", err)
+	}
+	names, err := LoadDashboards(web)
 	if err != nil {
 		return nil, err
+	}
+	dashboards := map[string]bool{}
+	for _, n := range names {
+		dashboards[n] = true
 	}
 	login, err := template.ParseFS(web, "login.html")
 	if err != nil {
@@ -67,17 +74,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.loginSubmit)
 	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /api/session", s.apiSession)
 	for _, name := range publicFiles {
 		mux.HandleFunc("GET /"+name, s.publicFile)
 	}
 
 	mux.Handle("GET /{$}", s.requireSession(http.HandlerFunc(s.overview)))
 	mux.Handle("GET /api/devices", s.requireSession(http.HandlerFunc(s.apiDevices)))
-	mux.Handle("GET /d/{slug}", s.withDeviceAccess(s.dashboardRedirect))
-	mux.Handle("GET /d/{slug}/api/device", s.withDeviceAccess(s.apiDevice))
-	mux.Handle("GET /d/{slug}/api/latest", s.withDeviceAccess(s.apiLatest))
-	mux.Handle("GET /d/{slug}/api/samples", s.withDeviceAccess(s.apiSamples))
-	mux.Handle("GET /d/{slug}/{path...}", s.withDeviceAccess(s.dashboardFile))
+	mux.Handle("GET /api/dashboards", s.requireSession(http.HandlerFunc(s.apiDashboards)))
+	mux.Handle("GET /api/devices/{id}", s.withDeviceAccess(s.apiDevice))
+	mux.Handle("GET /api/devices/{id}/latest", s.withDeviceAccess(s.apiLatest))
+	mux.Handle("GET /api/devices/{id}/samples", s.withDeviceAccess(s.apiSamples))
+	mux.Handle("GET /device/{id}", s.withDeviceAccess(func(w http.ResponseWriter, r *http.Request, _ store.Device) { slashRedirect(w, r) }))
+	mux.Handle("GET /device/{id}/{path...}", s.withDeviceAccess(s.deviceFile))
+	mux.Handle("GET /d/{name}", s.withDashboardAccess(slashRedirect))
+	mux.Handle("GET /d/{name}/{path...}", s.withDashboardAccess(s.dashboardFile))
 	mux.Handle("GET /{path...}", s.requireSession(http.HandlerFunc(s.staticFile)))
 
 	cop := http.NewCrossOriginProtection()

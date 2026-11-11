@@ -3,6 +3,8 @@
 
   const list = document.getElementById("devices");
   const status = document.getElementById("status");
+  const boards = document.getElementById("dashboards");
+  const boardsSection = document.getElementById("dashboards-section");
 
   function el(tag, props, children) {
     const n = document.createElement(tag);
@@ -28,18 +30,8 @@
     return el("div", {}, [el("dt", { textContent: label }), el("dd", { textContent: text })]);
   }
 
-  async function latestFor(d) {
-    if ("latest" in d) return d.latest;
-    try {
-      const res = await fetch("/d/" + encodeURIComponent(d.slug) + "/api/latest", { credentials: "same-origin" });
-      if (res.status === 401) window.location.href = "/login";
-      return res.ok ? res.json() : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function tile(d, latest) {
+  function tile(d) {
+    const latest = d.latest;
     const badge = el("span", { className: "badge" + (d.online ? " online" : ""), textContent: d.online ? "online" : "offline" });
     const values = latest
       ? el("dl", { className: "values" }, [
@@ -47,8 +39,8 @@
           value("Humidity", fmt(latest.humidity, 0, " %")),
         ])
       : el("p", { className: "muted", textContent: "No data yet" });
-    return el("a", { className: "card tile", href: "/d/" + encodeURIComponent(d.slug) + "/" }, [
-      el("div", { className: "tile-head" }, [el("h2", { textContent: d.name || d.slug }), badge]),
+    return el("a", { className: "card tile", href: "/device/" + encodeURIComponent(d.id) + "/" }, [
+      el("div", { className: "tile-head" }, [el("h2", { textContent: d.name || d.id }), badge]),
       values,
       el("div", { className: "muted", textContent: ago(latest ? latest.ts : d.last_seen_at) }),
     ]);
@@ -63,8 +55,7 @@
         status.hidden = false;
         return;
       }
-      const latest = await Promise.all(devices.map(latestFor));
-      list.replaceChildren(...devices.map((d, i) => tile(d, latest[i])));
+      list.replaceChildren(...devices.map(tile));
       status.hidden = true;
     } catch (err) {
       status.textContent = "Could not load devices.";
@@ -73,6 +64,23 @@
     }
   }
 
+  function board(b) {
+    const children = [el("span", { textContent: b.name })];
+    if (b.public) children.push(el("span", { className: "badge", textContent: "public" }));
+    return el("a", { className: "card tile board", href: "/d/" + encodeURIComponent(b.name) + "/" }, children);
+  }
+
+  async function loadDashboards() {
+    try {
+      const list = await window.wtt.dashboards();
+      boards.replaceChildren(...list.map(board));
+      boardsSection.hidden = list.length === 0;
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
   load();
+  loadDashboards();
   setInterval(load, 60000);
 })();

@@ -5,7 +5,6 @@ var migrations = []string{
 	`
 CREATE TABLE devices (
   id            TEXT PRIMARY KEY,
-  slug          TEXT NOT NULL UNIQUE,
   name          TEXT NOT NULL,
   ingest_secret TEXT NOT NULL,
   fw_version    TEXT,
@@ -35,6 +34,11 @@ CREATE TABLE sessions (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX sessions_username ON sessions(username);
+
+CREATE TABLE dashboards (
+  name   TEXT PRIMARY KEY,
+  public INTEGER NOT NULL DEFAULT 0
+);
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,

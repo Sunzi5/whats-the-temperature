@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,11 +44,14 @@ func testFS() fstest.MapFS {
 		"api.js":                            {Data: []byte("API")},
 		"lib/uPlot.js":                      {Data: []byte("UPLOT")},
 		"DASHBOARD_API.md":                  {Data: []byte("DOCS")},
-		"dashboards/default/index.html":     {Data: []byte("DEFAULT")},
-		"dashboards/default/app.js":         {Data: []byte("DEFAULTJS")},
+		"device/index.html":                 {Data: []byte("DEVICE")},
+		"device/device.js":                  {Data: []byte("DEVICEJS")},
 		"dashboards/alice/index.html":       {Data: []byte("ALICE")},
 		"dashboards/alice/dashboard.json":   {Data: []byte(`{"devices":["wtt-a"]}`)},
 		"dashboards/alice/assets/style.css": {Data: []byte("ALICECSS")},
+		"dashboards/bob/index.html":         {Data: []byte("BOB")},
+		"dashboards/Bad_Name/index.html":    {Data: []byte("BAD")},
+		"dashboards/noindex/readme.txt":     {Data: []byte("x")},
 	}
 }
 
@@ -74,8 +78,8 @@ func newEnv(t *testing.T, dev bool) *env {
 	srv.Now = func() time.Time { return e.now }
 	e.h = srv.Handler()
 	for _, d := range []store.Device{
-		{ID: "wtt-a", Slug: "alice", Name: "Alice", IngestSecret: secret, CreatedAt: 1},
-		{ID: "wtt-b", Slug: "bob", Name: "Bob", IngestSecret: secret, CreatedAt: 1},
+		{ID: "wtt-a", Name: "Alice", IngestSecret: secret, CreatedAt: 1},
+		{ID: "wtt-b", Name: "Bob", IngestSecret: secret, CreatedAt: 1},
 	} {
 		if err := st.CreateDevice(ctx, d); err != nil {
 			t.Fatal(err)
@@ -219,7 +223,7 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 	e := newEnv(t, false)
 	c := e.login()
 
-	w := e.do(req{path: "/d/alice/api/latest", https: true, cookie: c})
+	w := e.do(req{path: "/api/devices/wtt-a/latest", https: true, cookie: c})
 	if w.Code != http.StatusNotFound || decode[map[string]string](t, w)["error"] != "no_data" {
 		t.Fatalf("latest without data: %d %s", w.Code, w.Body)
 	}
@@ -233,12 +237,12 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 		e.now = e.now.Add(time.Minute)
 	}
 
-	l := decode[latestJSON](t, e.do(req{path: "/d/alice/api/latest", https: true, cookie: c}))
+	l := decode[latestJSON](t, e.do(req{path: "/api/devices/wtt-a/latest", https: true, cookie: c}))
 	if l.TS != start+120 || l.Temperature != 22 || *l.Humidity != 47.2 || *l.RSSI != -61 {
 		t.Fatalf("latest = %+v", l)
 	}
 
-	q := "/d/alice/api/samples?from=" + itoa(start) + "&to=" + itoa(start+3600)
+	q := "/api/devices/wtt-a/samples?from=" + itoa(start) + "&to=" + itoa(start+3600)
 	s := decode[samplesJSON](t, e.do(req{path: q, https: true, cookie: c}))
 	if s.From != start || s.Step != 0 || len(s.Points) != 3 || s.Points[0].Temperature != 20 || s.Points[2].TS != start+120 {
 		t.Fatalf("samples = %+v", s)
@@ -249,31 +253,31 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 	}
 
 	for _, bad := range []string{
-		"/d/alice/api/samples?from=10&to=5",
-		"/d/alice/api/samples?from=x&to=5",
-		"/d/alice/api/samples?to=5",
-		"/d/alice/api/samples?from=0&to=700000",
+		"/api/devices/wtt-a/samples?from=10&to=5",
+		"/api/devices/wtt-a/samples?from=x&to=5",
+		"/api/devices/wtt-a/samples?to=5",
+		"/api/devices/wtt-a/samples?from=0&to=700000",
 	} {
 		if w := e.do(req{path: bad, https: true, cookie: c}); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, w.Code)
 		}
 	}
-	if w := e.do(req{path: "/d/alice/api/samples?from=0&to=700000&step=300", https: true, cookie: c}); w.Code != http.StatusOK {
+	if w := e.do(req{path: "/api/devices/wtt-a/samples?from=0&to=700000&step=300", https: true, cookie: c}); w.Code != http.StatusOK {
 		t.Errorf("30d at step 300: %d", w.Code)
 	}
 
-	dev := decode[deviceJSON](t, e.do(req{path: "/d/alice/api/device", https: true, cookie: c}))
-	if dev.Slug != "alice" || dev.Name != "Alice" || !dev.Online || *dev.LastSeenAt != start+120 {
+	dev := decode[deviceJSON](t, e.do(req{path: "/api/devices/wtt-a", https: true, cookie: c}))
+	if dev.ID != "wtt-a" || dev.Name != "Alice" || !dev.Online || *dev.LastSeenAt != start+120 {
 		t.Fatalf("device = %+v", dev)
 	}
 	e.now = e.now.Add(10 * time.Minute)
-	dev = decode[deviceJSON](t, e.do(req{path: "/d/alice/api/device", https: true, cookie: c}))
+	dev = decode[deviceJSON](t, e.do(req{path: "/api/devices/wtt-a", https: true, cookie: c}))
 	if dev.Online {
 		t.Fatal("device still online after 10 min")
 	}
 
 	list := decode[[]map[string]any](t, e.do(req{path: "/api/devices", https: true, cookie: c}))
-	if len(list) != 2 || list[0]["slug"] != "alice" || list[0]["latest"] == nil || list[1]["latest"] != nil {
+	if len(list) != 2 || list[0]["id"] != "wtt-a" || list[0]["latest"] == nil || list[1]["latest"] != nil {
 		t.Fatalf("devices = %v", list)
 	}
 	if _, ok := list[1]["latest"]; !ok {
@@ -285,7 +289,7 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestHTTPRedirects(t *testing.T) {
 	e := newEnv(t, false)
-	for _, p := range []string{"/", "/login", "/d/alice/", "/api/devices", "/d/alice/api/latest", "/style.css", "/api.js"} {
+	for _, p := range []string{"/", "/login", "/device/wtt-a/", "/d/alice/", "/api/devices", "/api/devices/wtt-a/latest", "/api/session", "/style.css", "/api.js"} {
 		w := e.do(req{path: p + "?x=1"})
 		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "https://example.com"+p+"?x=1" {
 			t.Errorf("%s: %d %q", p, w.Code, w.Header().Get("Location"))
@@ -322,15 +326,16 @@ func TestHTTPRedirects(t *testing.T) {
 
 func TestEveryRouteNeedsSession(t *testing.T) {
 	e := newEnv(t, false)
-	pages := []string{"/", "/d/alice/", "/d/alice/app.js", "/d/bob/", "/d/nope/", "/index.html", "/whatever"}
-	apis := []string{"/api/devices", "/d/alice/api/device", "/d/alice/api/latest", "/d/alice/api/samples?from=0&to=10"}
+	pages := []string{"/", "/device/wtt-a", "/device/wtt-a/", "/device/wtt-a/device.js", "/device/nope/", "/d/alice", "/d/alice/",
+		"/d/alice/assets/style.css", "/d/bob/", "/d/nope/", "/index.html", "/overview.js", "/whatever"}
+	apis := []string{"/api/devices", "/api/dashboards", "/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices/wtt-a/samples?from=0&to=10", "/api/devices/nope"}
 	expired := "expired-token"
 	e.st.CreateSession(ctx, auth.HashToken(expired), "alice", e.now.Unix()-1)
 	for _, cookie := range []string{"", "garbage", expired} {
 		for _, p := range pages {
 			w := e.do(req{path: p, https: true, cookie: cookie})
-			if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/login") {
-				t.Errorf("page %s cookie %q: %d", p, cookie, w.Code)
+			if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next="+url.QueryEscape(p) {
+				t.Errorf("page %s cookie %q: %d %q", p, cookie, w.Code, w.Header().Get("Location"))
 			}
 		}
 		for _, p := range apis {
@@ -339,10 +344,26 @@ func TestEveryRouteNeedsSession(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range []string{"/login", "/style.css", "/login.css", "/api.js", "/lib/uPlot.js", "/healthz"} {
+	for _, p := range []string{"/login", "/style.css", "/login.css", "/api.js", "/lib/uPlot.js", "/healthz", "/api/session"} {
 		if w := e.do(req{path: p, https: true}); w.Code != http.StatusOK {
 			t.Errorf("public %s: %d", p, w.Code)
 		}
+	}
+}
+
+func TestSession(t *testing.T) {
+	e := newEnv(t, false)
+	type session struct {
+		LoggedIn bool `json:"logged_in"`
+	}
+	if s := decode[session](t, e.do(req{path: "/api/session", https: true})); s.LoggedIn {
+		t.Error("anonymous logged_in")
+	}
+	if s := decode[session](t, e.do(req{path: "/api/session", https: true, cookie: "garbage"})); s.LoggedIn {
+		t.Error("garbage cookie logged_in")
+	}
+	if s := decode[session](t, e.do(req{path: "/api/session", https: true, cookie: e.login()})); !s.LoggedIn {
+		t.Error("session not logged_in")
 	}
 }
 
@@ -353,10 +374,11 @@ func TestAuthenticatedResponses(t *testing.T) {
 		"/":                         "OVERVIEW",
 		"/api.js":                   "API",
 		"/lib/uPlot.js":             "UPLOT",
+		"/device/wtt-a/":            "DEVICE",
+		"/device/wtt-b/device.js":   "DEVICEJS",
 		"/d/alice/":                 "ALICE",
 		"/d/alice/assets/style.css": "ALICECSS",
-		"/d/bob/":                   "DEFAULT",
-		"/d/bob/app.js":             "DEFAULTJS",
+		"/d/bob/":                   "BOB",
 	}
 	for p, want := range cases {
 		w := e.do(req{path: p, https: true, cookie: c})
@@ -369,16 +391,39 @@ func TestAuthenticatedResponses(t *testing.T) {
 			t.Errorf("%s: headers %v", p, h)
 		}
 	}
-	for _, p := range []string{"/d/nope/", "/d/nope/api/latest", "/d/alice/dashboard.json", "/dashboards/default/index.html", "/DASHBOARD_API.md", "/login.html", "/d/bob/missing.js"} {
+	for _, p := range []string{"/d/nope/", "/d/Bad_Name/", "/d/noindex/", "/device/nope/", "/api/devices/nope", "/api/devices/nope/latest",
+		"/dashboards/alice/index.html", "/dashboards/alice/dashboard.json", "/device/index.html", "/device/", "/dashboards",
+		"/DASHBOARD_API.md", "/login.html", "/d/bob/missing.js", "/device/wtt-a/missing.js"} {
 		if w := e.do(req{path: p, https: true, cookie: c}); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
 		}
 	}
-	if w := e.do(req{path: "/d/alice", https: true, cookie: c}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/d/alice/" {
-		t.Errorf("/d/alice: %d %q", w.Code, w.Header().Get("Location"))
+	for from, to := range map[string]string{"/d/alice": "/d/alice/", "/device/wtt-a": "/device/wtt-a/"} {
+		if w := e.do(req{path: from, https: true, cookie: c}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != to {
+			t.Errorf("%s: %d %q", from, w.Code, w.Header().Get("Location"))
+		}
 	}
 	if w := e.do(req{path: "/login", https: true, cookie: c}); w.Code != http.StatusSeeOther {
 		t.Errorf("/login with session: %d", w.Code)
+	}
+
+	e.st.SetDashboardPublic(ctx, "bob", true)
+	e.st.SetDashboardPublic(ctx, "gone", true)
+	list := decode[[]dashboardJSON](t, e.do(req{path: "/api/dashboards", https: true, cookie: c}))
+	if len(list) != 2 || list[0] != (dashboardJSON{"alice", false}) || list[1] != (dashboardJSON{"bob", true}) {
+		t.Errorf("dashboards = %+v", list)
+	}
+}
+
+// sameAnon checks that a private and an unknown resource look identical without a session.
+func sameAnon(t *testing.T, e *env, priv, unknown, privName, unknownName string) {
+	t.Helper()
+	p := e.do(req{path: priv, https: true})
+	u := e.do(req{path: unknown, https: true})
+	pl := strings.ReplaceAll(p.Header().Get("Location"), privName, unknownName)
+	if p.Code != u.Code || pl != u.Header().Get("Location") || strings.ReplaceAll(p.Body.String(), privName, unknownName) != u.Body.String() ||
+		(p.Code != http.StatusSeeOther && p.Code != http.StatusUnauthorized) {
+		t.Errorf("%s: %d %q vs %s: %d %q", priv, p.Code, p.Header().Get("Location"), unknown, u.Code, u.Header().Get("Location"))
 	}
 }
 
@@ -387,45 +432,43 @@ func TestPublicDevice(t *testing.T) {
 	if err := e.st.SetPublic(ctx, "wtt-b", true); err != nil {
 		t.Fatal(err)
 	}
-	for p, want := range map[string]string{"/d/bob/": "DEFAULT", "/d/bob/app.js": "DEFAULTJS", "/api.js": "API", "/lib/uPlot.js": "UPLOT"} {
+	for p, want := range map[string]string{"/device/wtt-b/": "DEVICE", "/device/wtt-b/device.js": "DEVICEJS", "/api.js": "API", "/lib/uPlot.js": "UPLOT"} {
 		w := e.do(req{path: p, https: true})
 		if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: %d %q", p, w.Code, w.Body)
 		}
 	}
-	if w := e.do(req{path: "/d/bob/api/latest", https: true}); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no_data") {
+	if w := e.do(req{path: "/api/devices/wtt-b/latest", https: true}); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no_data") {
 		t.Errorf("latest: %d %s", w.Code, w.Body)
 	}
-	if w := e.do(req{path: "/d/bob/api/samples?from=0&to=10", https: true}); w.Code != http.StatusOK {
+	if w := e.do(req{path: "/api/devices/wtt-b/samples?from=0&to=10", https: true}); w.Code != http.StatusOK {
 		t.Errorf("samples: %d %s", w.Code, w.Body)
 	}
-	if w := e.do(req{path: "/d/bob", https: true}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/d/bob/" {
-		t.Errorf("/d/bob: %d %q", w.Code, w.Header().Get("Location"))
+	if w := e.do(req{path: "/device/wtt-b", https: true}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/device/wtt-b/" {
+		t.Errorf("/device/wtt-b: %d %q", w.Code, w.Header().Get("Location"))
 	}
-	if w := e.do(req{path: "/d/bob/", https: false}); w.Code != http.StatusMovedPermanently {
+	if w := e.do(req{path: "/device/wtt-b/", https: false}); w.Code != http.StatusMovedPermanently {
 		t.Errorf("public over http: %d", w.Code)
 	}
 	type detail struct {
-		Public   bool `json:"public"`
-		LoggedIn bool `json:"logged_in"`
+		ID       string `json:"id"`
+		Public   bool   `json:"public"`
+		LoggedIn bool   `json:"logged_in"`
 	}
-	if d := decode[detail](t, e.do(req{path: "/d/bob/api/device", https: true})); !d.Public || d.LoggedIn {
+	if d := decode[detail](t, e.do(req{path: "/api/devices/wtt-b", https: true})); d.ID != "wtt-b" || !d.Public || d.LoggedIn {
 		t.Errorf("device anon: %+v", d)
 	}
-	if d := decode[detail](t, e.do(req{path: "/d/bob/api/device", https: true, cookie: e.login()})); !d.Public || !d.LoggedIn {
+	if d := decode[detail](t, e.do(req{path: "/api/devices/wtt-b", https: true, cookie: e.login()})); !d.Public || !d.LoggedIn {
 		t.Errorf("device logged in: %+v", d)
 	}
 
-	for _, sub := range []string{"", "/", "/app.js", "/api/device", "/api/latest", "/api/samples?from=0&to=10"} {
-		priv := e.do(req{path: "/d/alice" + sub, https: true})
-		unknown := e.do(req{path: "/d/nope" + sub, https: true})
-		pl := strings.Replace(priv.Header().Get("Location"), "alice", "nope", 1)
-		if priv.Code != unknown.Code || pl != unknown.Header().Get("Location") || priv.Body.String() != strings.Replace(unknown.Body.String(), "nope", "alice", -1) ||
-			(priv.Code != http.StatusSeeOther && priv.Code != http.StatusUnauthorized) {
-			t.Errorf("%s: private %d %q, unknown %d %q", sub, priv.Code, priv.Header().Get("Location"), unknown.Code, unknown.Header().Get("Location"))
-		}
+	for _, sub := range []string{"", "/", "/device.js"} {
+		sameAnon(t, e, "/device/wtt-a"+sub, "/device/wtt-z"+sub, "wtt-a", "wtt-z")
 	}
-	for _, p := range []string{"/", "/api/devices", "/overview.js"} {
+	for _, sub := range []string{"", "/latest", "/samples?from=0&to=10"} {
+		sameAnon(t, e, "/api/devices/wtt-a"+sub, "/api/devices/wtt-z"+sub, "wtt-a", "wtt-z")
+	}
+	for _, p := range []string{"/", "/api/devices", "/api/dashboards", "/overview.js"} {
 		if w := e.do(req{path: p, https: true}); w.Code == http.StatusOK {
 			t.Errorf("%s reachable without login", p)
 		}
@@ -434,13 +477,13 @@ func TestPublicDevice(t *testing.T) {
 	if err := e.st.SetPublic(ctx, "wtt-b", false); err != nil {
 		t.Fatal(err)
 	}
-	if w := e.do(req{path: "/d/bob/api/device", https: true}); w.Code != http.StatusUnauthorized {
+	if w := e.do(req{path: "/api/devices/wtt-b", https: true}); w.Code != http.StatusUnauthorized {
 		t.Errorf("after set private: %d", w.Code)
 	}
 	if err := e.st.SetPublic(ctx, "wtt-a", true); err != nil {
 		t.Fatal(err)
 	}
-	if w := e.do(req{path: "/d/alice/", https: true}); w.Code != http.StatusOK || w.Body.String() != "ALICE" {
+	if w := e.do(req{path: "/device/wtt-a/", https: true}); w.Code != http.StatusOK || w.Body.String() != "DEVICE" {
 		t.Errorf("after set public: %d", w.Code)
 	}
 	if err := e.st.SetPublic(ctx, "nope", true); err != store.ErrNotFound {
@@ -448,17 +491,39 @@ func TestPublicDevice(t *testing.T) {
 	}
 }
 
-func TestSlugChange(t *testing.T) {
+func TestPublicDashboard(t *testing.T) {
 	e := newEnv(t, false)
-	c := e.login()
-	if err := e.st.SetSlug(ctx, "wtt-a", "alicia"); err != nil {
+	if err := e.st.SetDashboardPublic(ctx, "alice", true); err != nil {
 		t.Fatal(err)
 	}
-	if w := e.do(req{path: "/d/alice/api/device", https: true, cookie: c}); w.Code != http.StatusNotFound {
-		t.Errorf("old slug: %d", w.Code)
+	for p, want := range map[string]string{"/d/alice/": "ALICE", "/d/alice/assets/style.css": "ALICECSS"} {
+		w := e.do(req{path: p, https: true})
+		if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %q", p, w.Code, w.Body)
+		}
 	}
-	if w := e.do(req{path: "/d/alicia/", https: true, cookie: c}); w.Code != http.StatusOK || w.Body.String() != "ALICE" {
-		t.Errorf("new slug: %d %q", w.Code, w.Body)
+	if w := e.do(req{path: "/d/alice", https: true}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/d/alice/" {
+		t.Errorf("/d/alice: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	for _, p := range []string{"/d/alice/missing.js"} {
+		if w := e.do(req{path: p, https: true}); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+	// A public dashboard does not make its devices' data public.
+	for _, p := range []string{"/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices", "/device/wtt-a/"} {
+		if w := e.do(req{path: p, https: true}); w.Code == http.StatusOK {
+			t.Errorf("%s reachable via public dashboard", p)
+		}
+	}
+	for _, sub := range []string{"", "/", "/index.html", "/assets/style.css"} {
+		sameAnon(t, e, "/d/bob"+sub, "/d/nope"+sub, "bob", "nope")
+	}
+	if err := e.st.SetDashboardPublic(ctx, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do(req{path: "/d/alice/", https: true}); w.Code != http.StatusSeeOther {
+		t.Errorf("after set private: %d", w.Code)
 	}
 }
 
@@ -548,31 +613,19 @@ func TestLoginThrottle(t *testing.T) {
 	}
 }
 
-func TestDashboardResolution(t *testing.T) {
+func TestLoadDashboards(t *testing.T) {
+	names, err := LoadDashboards(testFS())
+	if err != nil || !slices.Equal(names, []string{"alice", "bob"}) {
+		t.Fatalf("names = %v, %v", names, err)
+	}
 	fsys := testFS()
-	m, err := LoadDashboards(fsys)
-	if err != nil || m["wtt-a"] != "alice" || len(m) != 1 {
-		t.Fatalf("map = %v, %v", m, err)
-	}
-	fsys["dashboards/mallory/index.html"] = &fstest.MapFile{Data: []byte("x")}
-	fsys["dashboards/mallory/dashboard.json"] = &fstest.MapFile{Data: []byte(`{"devices":["wtt-a"]}`)}
-	if _, err := LoadDashboards(fsys); err == nil || !strings.Contains(err.Error(), "claimed by") {
-		t.Fatalf("duplicate claim: %v", err)
-	}
+	delete(fsys, "device/index.html")
 	if _, err := New(nil, fsys, false, slog.Default()); err == nil {
-		t.Fatal("server started with duplicate claim")
-	}
-	delete(fsys, "dashboards/mallory/dashboard.json")
-	delete(fsys, "dashboards/default/index.html")
-	if _, err := LoadDashboards(fsys); err == nil {
-		t.Fatal("missing default dashboard accepted")
+		t.Fatal("server started without device view")
 	}
 }
 
 func TestEmbeddedWeb(t *testing.T) {
-	if _, err := LoadDashboards(wtt.Web()); err != nil {
-		t.Skipf("embedded dashboards not complete: %v", err)
-	}
 	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)

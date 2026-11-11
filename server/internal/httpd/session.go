@@ -11,23 +11,14 @@ import (
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
-// publicFiles are served without a session (login page and public dashboard assets).
+// publicFiles are served without a session (login page and public page assets).
 var publicFiles = []string{"style.css", "login.css", "api.js", "lib/{path...}"}
 
 type ctxKey int
 
 const userKey ctxKey = iota
 
-func isAPI(path string) bool {
-	if strings.HasPrefix(path, "/api/") {
-		return true
-	}
-	if rest, ok := strings.CutPrefix(path, "/d/"); ok {
-		_, sub, _ := strings.Cut(rest, "/")
-		return strings.HasPrefix(sub, "api/")
-	}
-	return false
-}
+func isAPI(path string) bool { return strings.HasPrefix(path, "/api/") }
 
 func (s *Server) sessionUser(r *http.Request) (string, error) {
 	c, err := r.Cookie(sessionCookie)
@@ -60,6 +51,16 @@ func unauthorized(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/login?next="+urlQueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+}
+
+func (s *Server) apiSession(w http.ResponseWriter, r *http.Request) {
+	_, err := s.sessionUser(r)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.internalError(w, "session lookup", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]bool{"logged_in": err == nil})
 }
 
 func loggedIn(r *http.Request) bool {

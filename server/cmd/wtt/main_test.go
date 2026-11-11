@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/Woife5/whats-the-temperature/server/internal/auth"
+	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
 func cmd(t *testing.T, args ...string) (string, error) {
@@ -20,18 +22,24 @@ func TestCLI(t *testing.T) {
 	auth.Iterations = 1000
 	t.Setenv("WTT_DB_PATH", filepath.Join(t.TempDir(), "cli.db"))
 
-	out, err := cmd(t, "device", "create", "--id", "wtt-a3f9", "--slug", "wolfgang", "--name", "Wolfgang's office")
+	out, err := cmd(t, "device", "create", "--id", "wtt-a3f9", "--name", "Wolfgang's office")
 	if err != nil || !strings.Contains(out, `#define DEVICE_ID     "wtt-a3f9"`) || !strings.Contains(out, "#define DEVICE_SECRET") {
 		t.Fatalf("create: %v\n%s", err, out)
 	}
-	if _, err := cmd(t, "device", "create", "--id", "wtt-x", "--slug", "wolfgang", "--name", "x"); err == nil {
-		t.Fatal("duplicate slug accepted")
+	if _, err := cmd(t, "device", "create", "--id", "wtt-a3f9", "--name", "x"); err == nil {
+		t.Fatal("duplicate id accepted")
 	}
-	if _, err := cmd(t, "device", "create", "--id", "wtt-x", "--slug", "No Caps", "--name", "x"); err == nil {
-		t.Fatal("invalid slug accepted")
+	if _, err := cmd(t, "device", "create", "--id", "No Caps", "--name", "x"); err == nil {
+		t.Fatal("invalid id accepted")
 	}
-	if _, err := cmd(t, "device", "set-slug", "--id", "wtt-a3f9", "--slug", "wolf"); err != nil {
+	if _, err := cmd(t, "device", "set-name", "--id", "wtt-a3f9", "--name", "Wolf's den"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := cmd(t, "device", "set-name", "--id", "nope", "--name", "x"); err == nil {
+		t.Fatal("set-name on unknown device succeeded")
+	}
+	if _, err := cmd(t, "device", "set-name", "--id", "wtt-a3f9"); err == nil {
+		t.Fatal("set-name without --name succeeded")
 	}
 	if _, err := cmd(t, "samples", "seed", "--device", "wtt-a3f9", "--days", "1"); err != nil {
 		t.Fatal(err)
@@ -49,7 +57,7 @@ func TestCLI(t *testing.T) {
 		t.Fatal("set-public on unknown device succeeded")
 	}
 	out, _ = cmd(t, "device", "list")
-	if !strings.Contains(out, "wolf ") || !strings.Contains(out, "seed") || !strings.Contains(out, "true") {
+	if !strings.Contains(out, "Wolf's den") || !strings.Contains(out, "seed") || !strings.Contains(out, "true") {
 		t.Fatalf("list:\n%s", out)
 	}
 
@@ -72,8 +80,48 @@ func TestCLI(t *testing.T) {
 	if _, err := cmd(t, "device", "delete", "--id", "wtt-a3f9"); err == nil {
 		t.Fatal("deleting a missing device succeeded")
 	}
+	if _, err := cmd(t, "dashboard", "list"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cmd(t, "dashboard", "set-public", "--name", "not-embedded", "--public", "true"); err == nil {
+		t.Fatal("set-public on unknown dashboard succeeded")
+	}
 	if _, err := cmd(t, "backup", filepath.Join(t.TempDir(), "b.db")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDashboardCommands(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var out bytes.Buffer
+	c := &cli{st: st, out: &out, web: fstest.MapFS{
+		"dashboards/party/index.html": {Data: []byte("x")},
+		"dashboards/Nope/index.html":  {Data: []byte("x")},
+	}}
+	ctx := t.Context()
+	if err := c.dashboard(ctx, "set-public", []string{"--name", "party", "--public", "true"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--name", "Nope", "--public", "true"}, {"--name", "party", "--public", "maybe"}, {"--name", "party"}} {
+		if err := c.dashboard(ctx, "set-public", args); err == nil {
+			t.Errorf("set-public %v succeeded", args)
+		}
+	}
+	if err := st.SetDashboardPublic(ctx, "old", false); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := c.dashboard(ctx, "list", nil); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "party") || !strings.Contains(lines[1], "true") || !strings.Contains(lines[1], "/d/party/") ||
+		!strings.Contains(lines[2], "old") || !strings.Contains(lines[2], "(folder missing)") {
+		t.Fatalf("list:\n%s", out.String())
 	}
 }
 

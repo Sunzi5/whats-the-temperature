@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/Woife5/whats-the-temperature/server/internal/auth"
 	"github.com/Woife5/whats-the-temperature/server/internal/config"
+	"github.com/Woife5/whats-the-temperature/server/internal/httpd"
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
@@ -23,6 +26,7 @@ type cli struct {
 	st  *store.Store
 	out io.Writer
 	cfg config.Config
+	web fs.FS
 }
 
 func notFound(err error, what string) error {
@@ -33,15 +37,12 @@ func notFound(err error, what string) error {
 }
 
 func (c *cli) device(ctx context.Context, sub string, args []string) error {
-	var id, slug, name, public string
+	var id, name, public string
 	err := parseFlags("device "+sub, args, func(fs *flag.FlagSet) {
 		fs.StringVar(&id, "id", "", "device id")
 		switch sub {
-		case "create":
-			fs.StringVar(&slug, "slug", "", "URL slug")
+		case "create", "set-name":
 			fs.StringVar(&name, "name", "", "display name")
-		case "set-slug":
-			fs.StringVar(&slug, "slug", "", "URL slug")
 		case "set-public":
 			fs.StringVar(&public, "public", "", "true or false")
 		}
@@ -57,19 +58,16 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 
 	switch sub {
 	case "create":
-		if err := required("slug", slug, "name", name); err != nil {
+		if err := required("name", name); err != nil {
 			return err
 		}
 		if !store.ValidDeviceID(id) {
 			return errors.New("invalid id: use [A-Za-z0-9_-], at most 64 characters")
 		}
-		if !store.ValidSlug(slug) {
-			return errors.New("invalid slug: use [a-z0-9-]{2,32}")
-		}
 		secret := auth.GenerateSecret()
-		err := c.st.CreateDevice(ctx, store.Device{ID: id, Slug: slug, Name: name, IngestSecret: secret, CreatedAt: time.Now().Unix()})
+		err := c.st.CreateDevice(ctx, store.Device{ID: id, Name: name, IngestSecret: secret, CreatedAt: time.Now().Unix()})
 		if errors.Is(err, store.ErrConflict) {
-			return errors.New("id or slug already in use")
+			return errors.New("id already in use")
 		}
 		if err != nil {
 			return err
@@ -84,27 +82,20 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tSLUG\tNAME\tPUBLIC\tLAST SEEN\tFW")
+		fmt.Fprintln(tw, "ID\tNAME\tPUBLIC\tLAST SEEN\tFW")
 		for _, d := range devices {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%t\t%s\t%s\n", d.ID, d.Slug, d.Name, d.Public, fmtTime(d.LastSeenAt), deref(d.FWVersion))
+			fmt.Fprintf(tw, "%s\t%s\t%t\t%s\t%s\n", d.ID, d.Name, d.Public, fmtTime(d.LastSeenAt), deref(d.FWVersion))
 		}
 		return tw.Flush()
 
-	case "set-slug":
-		if err := required("slug", slug); err != nil {
+	case "set-name":
+		if err := required("name", name); err != nil {
 			return err
 		}
-		if !store.ValidSlug(slug) {
-			return errors.New("invalid slug: use [a-z0-9-]{2,32}")
-		}
-		err := c.st.SetSlug(ctx, id, slug)
-		if errors.Is(err, store.ErrConflict) {
-			return errors.New("slug already in use")
-		}
-		if err != nil {
+		if err := c.st.SetName(ctx, id, name); err != nil {
 			return notFound(err, "device")
 		}
-		fmt.Fprintf(c.out, "Device %s is now at /d/%s/\n", id, slug)
+		fmt.Fprintf(c.out, "Device %s is now called %q.\n", id, name)
 		return nil
 
 	case "set-public":
@@ -141,6 +132,69 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 		c.printDefines(id, secret)
 		return nil
 
+	}
+	return errUsage
+}
+
+func (c *cli) dashboard(ctx context.Context, sub string, args []string) error {
+	var name, public string
+	err := parseFlags("dashboard "+sub, args, func(fs *flag.FlagSet) {
+		if sub == "set-public" {
+			fs.StringVar(&name, "name", "", "dashboard name")
+			fs.StringVar(&public, "public", "", "true or false")
+		}
+	})
+	if err != nil {
+		return err
+	}
+	names, err := httpd.LoadDashboards(c.web)
+	if err != nil {
+		return err
+	}
+
+	switch sub {
+	case "list":
+		flags, err := c.st.DashboardFlags(ctx)
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tPUBLIC\tURL")
+		for _, n := range names {
+			fmt.Fprintf(tw, "%s\t%t\t/d/%s/\n", n, flags[n], n)
+		}
+		var gone []string
+		for n := range flags {
+			if !slices.Contains(names, n) {
+				gone = append(gone, n)
+			}
+		}
+		slices.Sort(gone)
+		for _, n := range gone {
+			fmt.Fprintf(tw, "%s\t%t\t(folder missing)\n", n, flags[n])
+		}
+		return tw.Flush()
+
+	case "set-public":
+		if err := required("name", name, "public", public); err != nil {
+			return err
+		}
+		p, err := strconv.ParseBool(public)
+		if err != nil {
+			return errors.New("--public must be true or false")
+		}
+		if !slices.Contains(names, name) {
+			return fmt.Errorf("dashboard %q not found", name)
+		}
+		if err := c.st.SetDashboardPublic(ctx, name, p); err != nil {
+			return err
+		}
+		if p {
+			fmt.Fprintf(c.out, "Dashboard /d/%s/ is now public (device data still follows each device's flag).\n", name)
+		} else {
+			fmt.Fprintf(c.out, "Dashboard /d/%s/ now requires login.\n", name)
+		}
+		return nil
 	}
 	return errUsage
 }
