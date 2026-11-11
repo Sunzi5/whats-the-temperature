@@ -21,7 +21,7 @@ Load is tiny. Maintainability, ease of use and easy extension (new sensors, new 
 - **Devices are USB-powered and always on.** No deep sleep.
 - **Further sensors** (e.g. a real CO₂ sensor like the SCD41) can be added later: a nullable column, a JSON field and a dashboard tile.
 - **Admin via CLI** run inside the container over SSH (§7). No admin UI.
-- **Out of scope (v1):** runtime WiFi provisioning, offline buffering, OTA, alerts, retention/pruning, rate limiting (except login), TLS on the device, replay protection, self-service password reset.
+- **Out of scope (v1):** runtime WiFi provisioning, offline buffering, OTA, alerts, rate limiting (except login), TLS on the device, replay protection, self-service password reset.
 
 ---
 
@@ -95,7 +95,7 @@ CREATE TABLE sessions (
 - **Migrations:** numbered SQL steps embedded in the binary, tracked via `PRAGMA user_version`, applied at startup. A new sensor = a new migration adding a nullable column.
 - Ingest secrets are plaintext (needed for HMAC); the database file is the trust boundary. Passwords and session ids are only stored hashed.
 - WAL mode and `busy_timeout`, so the server and an occasional CLI invocation can share the file.
-- No retention in v1 (roughly 300 MB/year at 10 devices). Expired sessions are deleted at startup.
+- Retention: raw 1-minute samples are kept for a year, then replaced by 5-minute averages (daily background job, or `wtt samples compact`). Expired sessions are deleted at startup.
 
 ---
 

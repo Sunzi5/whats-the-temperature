@@ -91,69 +91,47 @@ func (s *Store) Samples(ctx context.Context, deviceID string, from, to int64, li
 }
 
 // Points returns samples in [from, to], raw for step <= 60, otherwise averaged
-// per step-second bucket (bucket ts = start of the bucket).
+// per step-second bucket (bucket ts = start of the bucket, aligned to the epoch).
+// Null humidity is ignored; a bucket without any humidity stays null.
 func (s *Store) Points(ctx context.Context, deviceID string, from, to, step int64) ([]Point, error) {
-	limit := -1
+	var pts []Point
 	if step <= 60 {
-		limit = MaxPoints + 1
-	}
-	rows, err := s.Samples(ctx, deviceID, from, to, limit)
-	if err != nil {
-		return nil, err
-	}
-	pts := make([]Point, len(rows))
-	for i, sm := range rows {
-		pts[i] = Point{TS: sm.TS, Temperature: sm.Temperature, Humidity: sm.Humidity}
-	}
-	if step > 60 {
-		pts = Bucket(pts, step)
+		rows, err := s.Samples(ctx, deviceID, from, to, MaxPoints+1)
+		if err != nil {
+			return nil, err
+		}
+		pts = make([]Point, len(rows))
+		for i, sm := range rows {
+			pts[i] = Point{TS: sm.TS, Temperature: sm.Temperature, Humidity: sm.Humidity}
+		}
+	} else {
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT ts - ((ts % ?1) + ?1) % ?1 AS b, AVG(temperature), AVG(humidity) FROM samples
+			 WHERE device_id = ?2 AND ts >= ?3 AND ts <= ?4 GROUP BY b ORDER BY b LIMIT ?5`,
+			step, deviceID, from, to, MaxPoints+1)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p Point
+			var h sql.NullFloat64
+			if err := rows.Scan(&p.TS, &p.Temperature, &h); err != nil {
+				return nil, err
+			}
+			if h.Valid {
+				p.Humidity = &h.Float64
+			}
+			pts = append(pts, p)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	if len(pts) > MaxPoints {
 		return nil, ErrTooManyPoints
 	}
 	return pts, nil
-}
-
-// Bucket averages ascending points per step-second bucket. Null values are
-// ignored; a field that is null in the whole bucket stays null.
-func Bucket(pts []Point, step int64) []Point {
-	var out []Point
-	type acc struct {
-		sum float64
-		n   int
-	}
-	var t, h acc
-	cur := int64(-1)
-	var started bool
-	avg := func(a acc) *float64 {
-		if a.n == 0 {
-			return nil
-		}
-		v := a.sum / float64(a.n)
-		return &v
-	}
-	flush := func() {
-		if !started {
-			return
-		}
-		out = append(out, Point{TS: cur, Temperature: t.sum / float64(t.n), Humidity: avg(h)})
-		t, h = acc{}, acc{}
-	}
-	for _, p := range pts {
-		b := p.TS - mod(p.TS, step)
-		if !started || b != cur {
-			flush()
-			cur, started = b, true
-		}
-		t.sum += p.Temperature
-		t.n++
-		if p.Humidity != nil {
-			h.sum += *p.Humidity
-			h.n++
-		}
-	}
-	flush()
-	return out
 }
 
 func mod(a, b int64) int64 {

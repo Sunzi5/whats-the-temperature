@@ -266,6 +266,15 @@ func (c *cli) seed(ctx context.Context, args []string) error {
 	return nil
 }
 
+func (c *cli) compact(ctx context.Context) error {
+	days, removed, err := c.st.Compact(ctx, time.Now().Unix()-store.RawRetention)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.out, "Compacted %d day(s), removed %d samples.\n", days, removed)
+	return nil
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }

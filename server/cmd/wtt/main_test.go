@@ -36,6 +36,9 @@ func TestCLI(t *testing.T) {
 	if _, err := cmd(t, "samples", "seed", "--device", "wtt-a3f9", "--days", "1"); err != nil {
 		t.Fatal(err)
 	}
+	if out, err := cmd(t, "samples", "compact"); err != nil || !strings.Contains(out, "Compacted 0 day(s)") {
+		t.Fatalf("compact: %v %s", err, out)
+	}
 	if _, err := cmd(t, "device", "set-public", "--id", "wtt-a3f9", "--public", "true"); err != nil {
 		t.Fatal(err)
 	}

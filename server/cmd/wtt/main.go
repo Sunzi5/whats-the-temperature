@@ -39,6 +39,7 @@ const usage = `Usage: wtt <command> [flags]
   user logout-all --username NAME
   user delete --username NAME
   samples seed --device ID [--days N]
+  samples compact
   backup PATH
 
 Environment: WTT_LISTEN (:8080), WTT_DB_PATH (/data/wtt.db), WTT_DEV (false).
@@ -93,10 +94,13 @@ func run(args []string, out io.Writer) error {
 	case "user":
 		return c.user(ctx, rest[0], rest[1:])
 	case "samples":
-		if rest[0] != "seed" {
-			return errUsage
+		switch rest[0] {
+		case "seed":
+			return c.seed(ctx, rest[1:])
+		case "compact":
+			return c.compact(ctx)
 		}
-		return c.seed(ctx, rest[1:])
+		return errUsage
 	case "backup":
 		if len(rest) != 1 {
 			return errUsage
@@ -143,6 +147,9 @@ func serve(cfg config.Config) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	compactDone := make(chan struct{})
+	go func() { compactLoop(ctx, st, log); close(compactDone) }()
+	defer func() { stop(); <-compactDone }()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
 	log.Info("listening", "version", version, "addr", cfg.Listen, "db", cfg.DBPath, "dev", cfg.Dev)
@@ -156,6 +163,26 @@ func serve(cfg config.Config) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return hs.Shutdown(shutdownCtx)
+}
+
+func compactLoop(ctx context.Context, st *store.Store, log *slog.Logger) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		days, removed, err := st.Compact(ctx, time.Now().Unix()-store.RawRetention)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Error("compact", "err", err)
+			}
+		} else if days > 0 {
+			log.Info("compacted samples", "days", days, "removed", removed)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func healthcheck(cfg config.Config) error {

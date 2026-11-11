@@ -84,6 +84,8 @@ ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'
 
 Changes take effect immediately on the running server.
 
+Samples older than a year are compacted to 5-minute averages daily by the server (manually: `wtt samples compact`). Take a backup before the first compaction.
+
 ### Backup and restore
 
 ```sh
