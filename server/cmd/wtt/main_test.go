@@ -8,7 +8,6 @@ import (
 	"testing/fstest"
 
 	"github.com/Woife5/whats-the-temperature/server/internal/auth"
-	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
 func cmd(t *testing.T, args ...string) (string, error) {
@@ -83,8 +82,8 @@ func TestCLI(t *testing.T) {
 	if _, err := cmd(t, "dashboard", "list"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cmd(t, "dashboard", "set-public", "--name", "not-embedded", "--public", "true"); err == nil {
-		t.Fatal("set-public on unknown dashboard succeeded")
+	if _, err := cmd(t, "dashboard", "set-public", "--name", "x", "--public", "true"); err == nil {
+		t.Fatal("dashboard set-public still exists")
 	}
 	if _, err := cmd(t, "backup", filepath.Join(t.TempDir(), "b.db")); err != nil {
 		t.Fatal(err)
@@ -92,36 +91,23 @@ func TestCLI(t *testing.T) {
 }
 
 func TestDashboardCommands(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "d.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
 	var out bytes.Buffer
-	c := &cli{st: st, out: &out, web: fstest.MapFS{
+	c := &cli{out: &out, web: fstest.MapFS{
 		"dashboards/party/index.html": {Data: []byte("x")},
+		"dashboards/party/PUBLIC":     {},
+		"dashboards/quiet/index.html": {Data: []byte("x")},
 		"dashboards/Nope/index.html":  {Data: []byte("x")},
 	}}
-	ctx := t.Context()
-	if err := c.dashboard(ctx, "set-public", []string{"--name", "party", "--public", "true"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"--name", "Nope", "--public", "true"}, {"--name", "party", "--public", "maybe"}, {"--name", "party"}} {
-		if err := c.dashboard(ctx, "set-public", args); err == nil {
-			t.Errorf("set-public %v succeeded", args)
-		}
-	}
-	if err := st.SetDashboardPublic(ctx, "old", false); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	if err := c.dashboard(ctx, "list", nil); err != nil {
+	if err := c.dashboard("list", nil); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) != 3 || !strings.Contains(lines[1], "party") || !strings.Contains(lines[1], "true") || !strings.Contains(lines[1], "/d/party/") ||
-		!strings.Contains(lines[2], "old") || !strings.Contains(lines[2], "(folder missing)") {
+		!strings.Contains(lines[2], "quiet") || !strings.Contains(lines[2], "false") {
 		t.Fatalf("list:\n%s", out.String())
+	}
+	if err := c.dashboard("set-public", []string{"--name", "party", "--public", "true"}); err == nil {
+		t.Fatal("set-public succeeded")
 	}
 }
 

@@ -50,6 +50,8 @@ func testFS() fstest.MapFS {
 		"dashboards/alice/dashboard.json":   {Data: []byte(`{"devices":["wtt-a"]}`)},
 		"dashboards/alice/assets/style.css": {Data: []byte("ALICECSS")},
 		"dashboards/bob/index.html":         {Data: []byte("BOB")},
+		"dashboards/bob/PUBLIC":             {},
+		"dashboards/carol/index.html":       {Data: []byte("CAROL")},
 		"dashboards/Bad_Name/index.html":    {Data: []byte("BAD")},
 		"dashboards/noindex/readme.txt":     {Data: []byte("x")},
 	}
@@ -327,7 +329,7 @@ func TestHTTPRedirects(t *testing.T) {
 func TestEveryRouteNeedsSession(t *testing.T) {
 	e := newEnv(t, false)
 	pages := []string{"/", "/device/wtt-a", "/device/wtt-a/", "/device/wtt-a/device.js", "/device/nope/", "/d/alice", "/d/alice/",
-		"/d/alice/assets/style.css", "/d/bob/", "/d/nope/", "/index.html", "/overview.js", "/whatever"}
+		"/d/alice/assets/style.css", "/d/carol/", "/d/carol/PUBLIC", "/d/nope/", "/index.html", "/overview.js", "/whatever"}
 	apis := []string{"/api/devices", "/api/dashboards", "/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices/wtt-a/samples?from=0&to=10", "/api/devices/nope"}
 	expired := "expired-token"
 	e.st.CreateSession(ctx, auth.HashToken(expired), "alice", e.now.Unix()-1)
@@ -393,7 +395,7 @@ func TestAuthenticatedResponses(t *testing.T) {
 	}
 	for _, p := range []string{"/d/nope/", "/d/Bad_Name/", "/d/noindex/", "/device/nope/", "/api/devices/nope", "/api/devices/nope/latest",
 		"/dashboards/alice/index.html", "/dashboards/alice/dashboard.json", "/device/index.html", "/device/", "/dashboards",
-		"/DASHBOARD_API.md", "/login.html", "/d/bob/missing.js", "/device/wtt-a/missing.js"} {
+		"/DASHBOARD_API.md", "/login.html", "/d/bob/missing.js", "/d/bob/PUBLIC", "/d/alice/PUBLIC", "/device/wtt-a/missing.js"} {
 		if w := e.do(req{path: p, https: true, cookie: c}); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
 		}
@@ -407,10 +409,8 @@ func TestAuthenticatedResponses(t *testing.T) {
 		t.Errorf("/login with session: %d", w.Code)
 	}
 
-	e.st.SetDashboardPublic(ctx, "bob", true)
-	e.st.SetDashboardPublic(ctx, "gone", true)
 	list := decode[[]dashboardJSON](t, e.do(req{path: "/api/dashboards", https: true, cookie: c}))
-	if len(list) != 2 || list[0] != (dashboardJSON{"alice", false}) || list[1] != (dashboardJSON{"bob", true}) {
+	if len(list) != 3 || list[0] != (dashboardJSON{"alice", false}) || list[1] != (dashboardJSON{"bob", true}) || list[2] != (dashboardJSON{"carol", false}) {
 		t.Errorf("dashboards = %+v", list)
 	}
 }
@@ -493,37 +493,31 @@ func TestPublicDevice(t *testing.T) {
 
 func TestPublicDashboard(t *testing.T) {
 	e := newEnv(t, false)
-	if err := e.st.SetDashboardPublic(ctx, "alice", true); err != nil {
-		t.Fatal(err)
+	w := e.do(req{path: "/d/bob/", https: true})
+	if w.Code != http.StatusOK || w.Body.String() != "BOB" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("/d/bob/: %d %q", w.Code, w.Body)
 	}
-	for p, want := range map[string]string{"/d/alice/": "ALICE", "/d/alice/assets/style.css": "ALICECSS"} {
-		w := e.do(req{path: p, https: true})
-		if w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Cache-Control") != "no-store" {
-			t.Errorf("%s: %d %q", p, w.Code, w.Body)
-		}
+	if w := e.do(req{path: "/d/bob", https: true}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/d/bob/" {
+		t.Errorf("/d/bob: %d %q", w.Code, w.Header().Get("Location"))
 	}
-	if w := e.do(req{path: "/d/alice", https: true}); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/d/alice/" {
-		t.Errorf("/d/alice: %d %q", w.Code, w.Header().Get("Location"))
-	}
-	for _, p := range []string{"/d/alice/missing.js"} {
+	for _, p := range []string{"/d/bob/missing.js", "/d/bob/PUBLIC"} {
 		if w := e.do(req{path: p, https: true}); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", p, w.Code)
 		}
 	}
 	// A public dashboard does not make its devices' data public.
-	for _, p := range []string{"/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices", "/device/wtt-a/"} {
+	for _, p := range []string{"/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices/wtt-a/samples?from=0&to=10"} {
+		if w := e.do(req{path: p, https: true}); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d", p, w.Code)
+		}
+	}
+	for _, p := range []string{"/api/devices", "/device/wtt-a/"} {
 		if w := e.do(req{path: p, https: true}); w.Code == http.StatusOK {
 			t.Errorf("%s reachable via public dashboard", p)
 		}
 	}
-	for _, sub := range []string{"", "/", "/index.html", "/assets/style.css"} {
-		sameAnon(t, e, "/d/bob"+sub, "/d/nope"+sub, "bob", "nope")
-	}
-	if err := e.st.SetDashboardPublic(ctx, "alice", false); err != nil {
-		t.Fatal(err)
-	}
-	if w := e.do(req{path: "/d/alice/", https: true}); w.Code != http.StatusSeeOther {
-		t.Errorf("after set private: %d", w.Code)
+	for _, sub := range []string{"", "/", "/index.html", "/assets/style.css", "/PUBLIC"} {
+		sameAnon(t, e, "/d/alice"+sub, "/d/nope"+sub, "alice", "nope")
 	}
 }
 
@@ -615,7 +609,7 @@ func TestLoginThrottle(t *testing.T) {
 
 func TestLoadDashboards(t *testing.T) {
 	names, err := LoadDashboards(testFS())
-	if err != nil || !slices.Equal(names, []string{"alice", "bob"}) {
+	if err != nil || !slices.Equal(names, []Dashboard{{"alice", false}, {"bob", true}, {"carol", false}}) {
 		t.Fatalf("names = %v, %v", names, err)
 	}
 	fsys := testFS()

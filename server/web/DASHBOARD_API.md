@@ -24,10 +24,10 @@ server/web/dashboards/<name>/
 
 ## Who can see what
 
-There are two independent flags, both set by the owner via CLI:
+There are two independent flags:
 
-- **Dashboard public:** the page itself (`/d/<name>/…`) loads without login. Otherwise it needs a session.
-- **Device public:** the device's data and standard view load without login.
+- **Dashboard public:** an empty file named `PUBLIC` in your folder (`server/web/dashboards/<name>/PUBLIC`) makes the page itself (`/d/<name>/…`) load without login. Without it the page needs a session. The file is never served. Adding or removing it needs the owner's approval in the PR.
+- **Device public:** set by the owner via CLI; the device's data and standard view load without login.
 
 A public dashboard does **not** make data public. Every data call is checked against the device's own flag, so a private device on a public dashboard returns `401` to visitors who aren't logged in.
 
@@ -116,10 +116,10 @@ go run ./cmd/wtt samples seed --device wtt-b71c --days 7
 go run ./cmd/wtt serve
 ```
 
-Open `http://localhost:8080`, log in, go to `/d/alice/`. Dashboards are embedded in the binary, so restart `serve` after editing files. `wtt dashboard list` shows all dashboards; `wtt dashboard set-public --name alice --public true` makes the page public.
+Open `http://localhost:8080`, log in, go to `/d/alice/`. Dashboards are embedded in the binary, so restart `serve` after editing files. `wtt dashboard list` shows all dashboards and whether they are public.
 
 ## Getting it live
 
 1. Open a pull request that **only touches your own folder** `server/web/dashboards/<name>/`. PRs changing anything else (including other dashboards or shared files) will not be merged.
-2. The owner reviews and merges it and decides whether the page is public.
+2. The owner reviews and merges it. A `PUBLIC` file is only merged if the owner agrees to make the page public.
 3. It goes live with the next deploy.

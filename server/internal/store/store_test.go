@@ -208,27 +208,6 @@ func TestDeviceConflictAndName(t *testing.T) {
 	}
 }
 
-func TestDashboardFlags(t *testing.T) {
-	s, _ := openTest(t)
-	if p, err := s.DashboardPublic(ctx, "alice"); err != nil || p {
-		t.Fatalf("no row: %v %v", p, err)
-	}
-	for _, p := range []bool{true, false, true} {
-		if err := s.SetDashboardPublic(ctx, "alice", p); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := s.DashboardPublic(ctx, "alice"); err != nil || got != p {
-			t.Fatalf("public = %v, %v", got, err)
-		}
-	}
-	if m, err := s.DashboardFlags(ctx); err != nil || len(m) != 1 || !m["alice"] {
-		t.Fatalf("flags = %v, %v", m, err)
-	}
-	if ValidDashboardName("No Caps") || !ValidDashboardName("alice-2") {
-		t.Fatal("name validation")
-	}
-}
-
 func TestBackup(t *testing.T) {
 	s, _ := openTest(t)
 	addDevice(t, s, "wtt-1")

@@ -10,7 +10,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -136,67 +135,23 @@ func (c *cli) device(ctx context.Context, sub string, args []string) error {
 	return errUsage
 }
 
-func (c *cli) dashboard(ctx context.Context, sub string, args []string) error {
-	var name, public string
-	err := parseFlags("dashboard "+sub, args, func(fs *flag.FlagSet) {
-		if sub == "set-public" {
-			fs.StringVar(&name, "name", "", "dashboard name")
-			fs.StringVar(&public, "public", "", "true or false")
-		}
-	})
+func (c *cli) dashboard(sub string, args []string) error {
+	if err := parseFlags("dashboard "+sub, args, func(*flag.FlagSet) {}); err != nil {
+		return err
+	}
+	if sub != "list" {
+		return errUsage
+	}
+	list, err := httpd.LoadDashboards(c.web)
 	if err != nil {
 		return err
 	}
-	names, err := httpd.LoadDashboards(c.web)
-	if err != nil {
-		return err
+	tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tPUBLIC\tURL")
+	for _, d := range list {
+		fmt.Fprintf(tw, "%s\t%t\t/d/%s/\n", d.Name, d.Public, d.Name)
 	}
-
-	switch sub {
-	case "list":
-		flags, err := c.st.DashboardFlags(ctx)
-		if err != nil {
-			return err
-		}
-		tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tPUBLIC\tURL")
-		for _, n := range names {
-			fmt.Fprintf(tw, "%s\t%t\t/d/%s/\n", n, flags[n], n)
-		}
-		var gone []string
-		for n := range flags {
-			if !slices.Contains(names, n) {
-				gone = append(gone, n)
-			}
-		}
-		slices.Sort(gone)
-		for _, n := range gone {
-			fmt.Fprintf(tw, "%s\t%t\t(folder missing)\n", n, flags[n])
-		}
-		return tw.Flush()
-
-	case "set-public":
-		if err := required("name", name, "public", public); err != nil {
-			return err
-		}
-		p, err := strconv.ParseBool(public)
-		if err != nil {
-			return errors.New("--public must be true or false")
-		}
-		if !slices.Contains(names, name) {
-			return fmt.Errorf("dashboard %q not found", name)
-		}
-		if err := c.st.SetDashboardPublic(ctx, name, p); err != nil {
-			return err
-		}
-		if p {
-			fmt.Fprintf(c.out, "Dashboard /d/%s/ is now public (device data still follows each device's flag).\n", name)
-		} else {
-			fmt.Fprintf(c.out, "Dashboard /d/%s/ now requires login.\n", name)
-		}
-		return nil
-	}
-	return errUsage
+	return tw.Flush()
 }
 
 func (c *cli) printDefines(id, secret string) {

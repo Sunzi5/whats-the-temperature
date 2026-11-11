@@ -93,14 +93,9 @@ type dashboardJSON struct {
 }
 
 func (s *Server) apiDashboards(w http.ResponseWriter, r *http.Request) {
-	flags, err := s.store.DashboardFlags(r.Context())
-	if err != nil {
-		s.internalError(w, "dashboard flags", err)
-		return
-	}
 	out := make([]dashboardJSON, 0, len(s.dashboards))
-	for name := range s.dashboards {
-		out = append(out, dashboardJSON{Name: name, Public: flags[name]})
+	for name, public := range s.dashboards {
+		out = append(out, dashboardJSON{Name: name, Public: public})
 	}
 	slices.SortFunc(out, func(a, b dashboardJSON) int { return strings.Compare(a.Name, b.Name) })
 	writeJSON(w, http.StatusOK, out)

@@ -35,11 +35,6 @@ CREATE TABLE sessions (
 );
 CREATE INDEX sessions_username ON sessions(username);
 
-CREATE TABLE dashboards (
-  name   TEXT PRIMARY KEY,
-  public INTEGER NOT NULL DEFAULT 0
-);
-
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL

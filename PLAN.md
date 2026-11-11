@@ -10,7 +10,7 @@ Load is tiny. Maintainability, ease of use and easy extension (new sensors, new 
 
 - **One device per friend**, addressed by its fixed id with an automatic standard view: `https://<domain>/device/wtt-a3f9/`.
 - **Viewer auth: one login per friend** (username + password, set by the owner via CLI), long-lived session cookie. Every logged-in user sees every device. No roles, no per-device permissions.
-- **Public flags:** devices and dashboards each have an independent public flag (CLI). A public device's view and data work without login; a public dashboard only makes the page public, its data still follows each device's flag. Unknown and private devices/dashboards look the same without a session.
+- **Public flags:** devices have a public flag (CLI); a dashboard is public if its folder contains a `PUBLIC` file. A public device's view and data work without login; a public dashboard only makes the page public, its data still follows each device's flag. Unknown and private devices/dashboards look the same without a session.
 - **Device auth: HMAC-SHA256 over the request body**, keyed with a per-device ingest secret compiled into the firmware. The secret never travels. The **server stamps each sample with its own clock on receipt**, so the device needs no NTP.
 - **Device transport: plain HTTP.** TLS on the ESP8266 is not worth the heap and trust-anchor trouble for room temperatures. Readings are tamper-proof but not confidential on the wire, and could be replayed. Accepted. Everything else is HTTPS-only (§4.3).
 - **One container, one SQLite file.** nginx-proxy serves the host on HTTP and HTTPS (`HTTPS_METHOD=noredirect`), both forwarded to the same app.
@@ -151,7 +151,7 @@ GET /api.js, /lib/**                -> shared static assets
 
 - `online` = seen within 180 s. Unknown device/dashboard with a session → `404`; without a session identical to a private one (`401` / redirect to login).
 - `samples`: `from < to`; at most 10 000 points per response, else `400`. `step` absent or ≤ 60 → raw rows; larger → averages per `step`-second bucket (done in Go). Ascending by `ts`.
-- **Dashboards:** every `web/dashboards/<name>/` with `index.html` and a name matching `[a-z0-9-]{2,32}` is a dashboard; others are ignored. Public flags live in `dashboards(name, public)`; no row = private.
+- **Dashboards:** every `web/dashboards/<name>/` with `index.html` and a name matching `[a-z0-9-]{2,32}` is a dashboard; others are ignored. A `PUBLIC` file in the folder makes it public (never served); otherwise private.
 
 ### 4.5 CLI
 
@@ -167,7 +167,6 @@ wtt device delete --id wtt-a3f9
 wtt device rotate-secret --id wtt-a3f9                   # reflash required
 
 wtt dashboard list                                       # embedded dashboards + public flag
-wtt dashboard set-public --name alice --public true      # page only; data follows device flags
 
 wtt user create --username alice                         # prints a generated password
 wtt user list
@@ -301,7 +300,7 @@ Each step leaves the repo building and tests passing.
 - Server down ~10 min: device logs errors, restarts, resumes within ~90 s of the server returning.
 - Without a session, no route returns sample data or dashboards (over HTTP or HTTPS); with a session, every device is visible.
 - `curl -i http://<domain>/device/wtt-a3f9/` → `301` to HTTPS; `curl -i -X POST http://<domain>/api/v1/ingest` → `4xx` from `wtt`, not a redirect; `curl -i http://<domain>/device/wtt-a3f9/ -H 'X-Forwarded-Proto: https'` still → `301`.
-- `wtt user create` / `set-public` via `docker compose exec` take effect without a restart.
+- `wtt user create` / `device set-public` via `docker compose exec` take effect without a restart.
 - `docker compose up -d` on an empty volume starts healthy with no manual steps.
 - Overview and device view usable at 375 px without horizontal scrolling.
 - Free heap on Serial does not trend down over 24 h.

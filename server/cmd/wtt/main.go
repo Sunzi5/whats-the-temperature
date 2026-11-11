@@ -34,7 +34,6 @@ const usage = `Usage: wtt <command> [flags]
   device delete --id ID
   device rotate-secret --id ID
   dashboard list
-  dashboard set-public --name NAME --public true|false
   user create --username NAME
   user list
   user set-password --username NAME
@@ -82,6 +81,10 @@ func run(args []string, out io.Writer) error {
 	if len(rest) == 0 && cmd != "backup" {
 		return errUsage
 	}
+	if cmd == "dashboard" {
+		c := &cli{out: out, web: wtt.Web()}
+		return c.dashboard(rest[0], rest[1:])
+	}
 	st, err := store.Open(cfg.DBPath)
 	if err != nil {
 		return err
@@ -93,8 +96,6 @@ func run(args []string, out io.Writer) error {
 	switch cmd {
 	case "device":
 		return c.device(ctx, rest[0], rest[1:])
-	case "dashboard":
-		return c.dashboard(ctx, rest[0], rest[1:])
 	case "user":
 		return c.user(ctx, rest[0], rest[1:])
 	case "samples":

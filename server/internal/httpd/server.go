@@ -26,7 +26,7 @@ const (
 type Server struct {
 	store      *store.Store
 	web        fs.FS
-	dashboards map[string]bool
+	dashboards map[string]bool // name -> public
 	login      *template.Template
 	dev        bool
 	log        *slog.Logger
@@ -41,13 +41,13 @@ func New(st *store.Store, web fs.FS, dev bool, log *slog.Logger) (*Server, error
 	if _, err := fs.Stat(web, "device/index.html"); err != nil {
 		return nil, fmt.Errorf("device view: %w", err)
 	}
-	names, err := LoadDashboards(web)
+	list, err := LoadDashboards(web)
 	if err != nil {
 		return nil, err
 	}
 	dashboards := map[string]bool{}
-	for _, n := range names {
-		dashboards[n] = true
+	for _, d := range list {
+		dashboards[d.Name] = d.Public
 	}
 	login, err := template.ParseFS(web, "login.html")
 	if err != nil {

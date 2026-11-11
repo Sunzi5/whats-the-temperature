@@ -76,7 +76,7 @@ ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'
 | Rename device | `wtt device set-name --id wtt-a3f9 --name "Wolf's den"` |
 | Public device view + data (no login) | `wtt device set-public --id wtt-a3f9 --public true` |
 | List dashboards | `wtt dashboard list` |
-| Public dashboard page (data still per device) | `wtt dashboard set-public --name alice --public true` |
+| Public dashboard page (data still per device) | add an empty `server/web/dashboards/<name>/PUBLIC` file and deploy |
 | New secret (reflash) | `wtt device rotate-secret --id wtt-a3f9` |
 | Delete device + data | `wtt device delete --id wtt-a3f9` |
 | New friend | `wtt user create --username alice` (prints password) |

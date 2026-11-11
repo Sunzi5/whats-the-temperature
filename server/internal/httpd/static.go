@@ -7,25 +7,43 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
-// LoadDashboards returns the sorted names of all dashboard directories with an index.html.
+var dashboardRe = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
+
+// publicMarker is the file that makes a dashboard public. It is never served.
+const publicMarker = "PUBLIC"
+
+type Dashboard struct {
+	Name   string
+	Public bool
+}
+
+// LoadDashboards returns all dashboard directories with an index.html, sorted by name.
 // Directories with an invalid name are ignored.
-func LoadDashboards(web fs.FS) ([]string, error) {
+func LoadDashboards(web fs.FS) ([]Dashboard, error) {
 	files, err := fs.Glob(web, "dashboards/*/index.html")
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var out []Dashboard
 	for _, f := range files {
-		if name := path.Base(path.Dir(f)); store.ValidDashboardName(name) {
-			names = append(names, name)
+		dir := path.Dir(f)
+		name := path.Base(dir)
+		if !dashboardRe.MatchString(name) {
+			continue
 		}
+		_, err := fs.Stat(web, dir+"/"+publicMarker)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		out = append(out, Dashboard{Name: name, Public: err == nil})
 	}
-	return names, nil
+	return out, nil
 }
 
 func urlQueryEscape(s string) string { return url.QueryEscape(s) }
@@ -89,16 +107,7 @@ func (s *Server) withDashboardAccess(h http.HandlerFunc) http.Handler {
 			s.internalError(w, "session lookup", err)
 			return
 		}
-		name := r.PathValue("name")
-		exists := s.dashboards[name]
-		public := false
-		if exists && err != nil {
-			var perr error
-			if public, perr = s.store.DashboardPublic(r.Context(), name); perr != nil {
-				s.internalError(w, "dashboard public", perr)
-				return
-			}
-		}
+		public, exists := s.dashboards[r.PathValue("name")]
 		if err != nil && !public {
 			unauthorized(w, r)
 			return
@@ -116,5 +125,9 @@ func (s *Server) withDashboardAccess(h http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) dashboardFile(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("path") == publicMarker {
+		http.NotFound(w, r)
+		return
+	}
 	s.serveFile(w, r, "dashboards/"+r.PathValue("name")+"/"+r.PathValue("path"))
 }
