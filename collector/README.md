@@ -45,7 +45,7 @@ pio device monitor         # serial log, 115200 baud
 | LED                            | Meaning                                    |
 | ------------------------------ | ------------------------------------------ |
 | Slow blink (1 s)               | Looking for WiFi                           |
-| One short blink per minute     | All good, sample uploaded                  |
+| Off                            | All good                                   |
 | Double blink per minute        | Connected, but uploads (or sensor) failing |
 
 The device restarts by itself after repeated failures and once a day. Unplugging it is always safe.

@@ -229,7 +229,7 @@ RUNNING     every 60 s:
               otherwise     -> up to 3 quick retries (within the cycle), then failures++
             WiFi lost -> CONNECTING
             failures >= 6 or uptime >= 24 h -> ESP.restart()
-LED         slow blink = looking for WiFi; short blink per minute = OK; double blink = uploads failing
+LED         slow blink = looking for WiFi; off = OK; double blink = uploads or sensor failing
 ```
 
 - Nothing is buffered, so a restart is always safe.

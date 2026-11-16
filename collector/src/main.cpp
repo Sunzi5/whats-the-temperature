@@ -113,7 +113,6 @@ void sampleAndUpload() {
   if (code == HTTP_CODE_NO_CONTENT) {
     failures = 0;
     Serial.printf("[upload] ok, free heap %u\n", ESP.getFreeHeap());
-    led::pulse(1);
   } else {
     failures++;
     Serial.printf("[upload] cycle failed (%d in a row), free heap %u\n", failures, ESP.getFreeHeap());
