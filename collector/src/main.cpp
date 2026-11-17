@@ -14,7 +14,7 @@
 #define API_PORT 80
 #endif
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.1.0"
 
 #include <Adafruit_HTU21DF.h>
 #include <Arduino.h>
