@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>TeamViewer Office · Climate</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/lib/uPlot.min.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="/lib/uPlot.iife.min.js" defer></script>
+  <script src="/api.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="tv-head">
+      <div>
+        <div class="tv-brand">TeamViewer Office</div>
+        <h1>Climate now</h1>
+      </div>
+      <div class="tv-clock" id="clock">–</div>
+    </header>
+
+    <section class="hero" id="hero">
+      <div class="hero-values">
+        <div class="hero-value">
+          <div class="hero-label">Temperature</div>
+          <div class="hero-big"><span id="temp">–</span><span class="unit">°C</span></div>
+          <div class="trend" id="temp-trend"></div>
+        </div>
+        <div class="hero-value">
+          <div class="hero-label">Humidity</div>
+          <div class="hero-big"><span id="hum">–</span><span class="unit">%</span></div>
+          <div class="trend" id="hum-trend"></div>
+        </div>
+      </div>
+      <p class="mood" id="mood">Checking the office air…</p>
+    </section>
+
+    <section class="facts">
+      <div class="card fact">
+        <div class="fact-label">Coolest today</div>
+        <div class="fact-value" id="min">–</div>
+        <div class="muted" id="min-at"></div>
+      </div>
+      <div class="card fact">
+        <div class="fact-label">Warmest today</div>
+        <div class="fact-value" id="max">–</div>
+        <div class="muted" id="max-at"></div>
+      </div>
+      <div class="card fact">
+        <div class="fact-label">Compared to yesterday</div>
+        <div class="fact-value" id="vs">–</div>
+        <div class="muted">same time yesterday</div>
+      </div>
+      <div class="card fact">
+        <div class="fact-label">Comfortable office hours</div>
+        <div class="fact-value" id="comfort">–</div>
+        <div class="comfort-bar"><div id="comfort-fill"></div></div>
+        <div class="muted" id="comfort-note"></div>
+      </div>
+    </section>
+
+    <section class="card chart">
+      <div class="chart-head">
+        <h2>Today in the office</h2>
+        <div class="legend">
+          <span class="key key-temp">Temperature</span>
+          <span class="key key-yday">Yesterday</span>
+          <span class="key key-hum">Humidity</span>
+          <span class="key key-hours">Office hours</span>
+        </div>
+      </div>
+      <div id="chart"></div>
+    </section>
+
+    <section class="card week">
+      <h2>This week</h2>
+      <div class="week-rows" id="week"></div>
+    </section>
+
+    <footer class="tv-foot">
+      <span id="updated">No data yet</span>
+      <a id="login" href="/login" hidden>Log in</a>
+    </footer>
+  </main>
+</body>
+</html>

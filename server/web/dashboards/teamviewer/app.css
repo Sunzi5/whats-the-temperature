@@ -1,0 +1,280 @@
+@font-face {
+  font-family: "Fraunces";
+  src: url("fonts/fraunces-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root {
+  --tv-blue: #0e8ee9;
+  --mood-hue: 205;
+  --display: "Fraunces", Georgia, "Times New Roman", serif;
+  --sage: #7fa889;
+}
+
+main {
+  max-width: 1200px;
+}
+
+.tv-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 8px 0 16px;
+}
+
+.tv-brand {
+  color: var(--tv-blue);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+
+.tv-head h1 {
+  margin: 2px 0 0;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 2rem;
+}
+
+.tv-clock {
+  font-size: 1.6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.hero {
+  border-radius: 18px;
+  padding: 24px 28px;
+  color: #fff;
+  background: linear-gradient(135deg, hsl(var(--mood-hue) 26% 42%), hsl(calc(var(--mood-hue) + 20) 24% 30%));
+  transition: background 1s;
+}
+
+.hero.offline {
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+
+.hero-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 64px;
+}
+
+.hero-label {
+  font-size: 0.9rem;
+  opacity: 0.85;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.hero-big {
+  font-family: var(--display);
+  font-size: clamp(3.5rem, 11vw, 6.5rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-big .unit {
+  font-size: 0.4em;
+  font-weight: 500;
+  margin-left: 4px;
+  opacity: 0.85;
+}
+
+.trend {
+  min-height: 1.4em;
+  font-size: 1.05rem;
+  opacity: 0.9;
+}
+
+.mood {
+  margin: 20px 0 0;
+  font-size: clamp(1.15rem, 3vw, 1.5rem);
+  font-weight: 600;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.fact-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.fact-value {
+  font-family: var(--display);
+  font-size: 1.8rem;
+  font-weight: 600;
+  margin: 2px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.comfort-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+  margin: 6px 0 4px;
+}
+
+#comfort-fill {
+  height: 100%;
+  width: 0;
+  background: var(--sage);
+  transition: width 0.6s;
+}
+
+.chart {
+  padding: 12px 8px 6px;
+  overflow: hidden;
+}
+
+.chart-tip {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.chart-tip-time {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.chart-tip i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+.chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 0 8px 6px;
+}
+
+.chart h2,
+.week h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.key::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: currentColor;
+}
+
+.key-temp::before { background: #f97316; }
+.key-yday::before { background: repeating-linear-gradient(90deg, #f97316 0 4px, transparent 4px 7px); opacity: 0.6; }
+.key-hum::before { background: #3b82f6; }
+.key-hours::before { height: 10px; background: rgba(14, 142, 233, 0.15); }
+
+.uplot {
+  width: 100%;
+}
+
+.uplot .u-legend {
+  display: none;
+}
+
+.week {
+  margin-top: 16px;
+}
+
+.week-rows {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.week-row {
+  display: grid;
+  grid-template-columns: 3.2em 4em 1fr 4em;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-row .lo {
+  text-align: right;
+  color: var(--muted);
+}
+
+.week-track {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--border);
+}
+
+.week-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #3b82f6, #f97316);
+}
+
+.week-row.today {
+  font-weight: 700;
+}
+
+.tv-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.tv-foot .stale {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .hero {
+    padding: 18px;
+  }
+  .tv-clock {
+    font-size: 1.2rem;
+  }
+}
