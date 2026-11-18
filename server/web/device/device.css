@@ -41,7 +41,30 @@
   width: 100%;
 }
 
-.u-legend {
+.chart-tip {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
   font-size: 0.8rem;
-  color: var(--muted);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.chart-tip-time {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.chart-tip i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
 }

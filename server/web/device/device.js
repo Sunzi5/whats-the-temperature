@@ -57,6 +57,44 @@
     renderUpdated();
   }
 
+  function timeLabel(ts) {
+    const d = new Date(ts * 1000);
+    const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return range.hours > 24 ? d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " " + time : time;
+  }
+
+  function tooltipPlugin(s) {
+    let tip;
+    return {
+      hooks: {
+        init: (u) => {
+          tip = document.createElement("div");
+          tip.className = "chart-tip";
+          tip.hidden = true;
+          u.over.appendChild(tip);
+        },
+        setCursor: (u) => {
+          const i = u.cursor.idx;
+          const v = i == null ? null : u.data[1][i];
+          if (v == null) {
+            tip.hidden = true;
+            return;
+          }
+          tip.innerHTML =
+            `<div class="chart-tip-time">${timeLabel(u.data[0][i])}</div>` +
+            `<div><i style="background:${s.color}"></i>${s.label} <b>${fmt(v, s.digits, s.unit)}</b></div>`;
+          tip.hidden = false;
+          const left = u.cursor.left;
+          const flip = left > u.over.clientWidth / 2;
+          tip.style.left = flip ? "" : left + 12 + "px";
+          tip.style.right = flip ? u.over.clientWidth - left + 12 + "px" : "";
+          const top = u.valToPos(v, "y");
+          tip.style.top = Math.max(0, Math.min(top - 20, u.over.clientHeight - tip.offsetHeight)) + "px";
+        },
+      },
+    };
+  }
+
   function width(el) {
     return Math.max(200, el.clientWidth);
   }
@@ -76,7 +114,9 @@
       const opts = {
         width: width(host),
         height: 180,
+        legend: { show: false },
         cursor: { sync: { key: "wtt", setSeries: false } },
+        plugins: [tooltipPlugin(s)],
         scales: { x: { time: true, range: () => [data.from, data.to] } },
         axes: [axis, Object.assign({ size: 50 }, axis)],
         series: [
@@ -86,7 +126,6 @@
             stroke: s.color,
             width: 2,
             fill: s.color + "22",
-            value: (u, v) => fmt(v, s.digits, s.unit),
           },
         ],
       };
