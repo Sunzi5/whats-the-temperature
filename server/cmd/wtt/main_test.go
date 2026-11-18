@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 
 	"github.com/Woife5/whats-the-temperature/server/internal/auth"
+	"github.com/Woife5/whats-the-temperature/server/internal/store"
 )
 
 func cmd(t *testing.T, args ...string) (string, error) {
@@ -108,6 +109,64 @@ func TestDashboardCommands(t *testing.T) {
 	}
 	if err := c.dashboard("set-public", []string{"--name", "party", "--public", "true"}); err == nil {
 		t.Fatal("set-public succeeded")
+	}
+}
+
+func TestDeleteSamples(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "del.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := t.Context()
+	base := int64(1764763200) // 2025-12-03 12:00 UTC
+	for _, id := range []string{"a", "b"} {
+		if err := st.CreateDevice(ctx, store.Device{ID: id, Name: id, IngestSecret: "s", CreatedAt: base}); err != nil {
+			t.Fatal(err)
+		}
+		for i := int64(0); i < 180; i++ {
+			if err := st.InsertSample(ctx, id, store.Sample{TS: base + i*60, Temperature: 20}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	count := func(id string) int64 {
+		n, _, _, err := st.SampleRange(ctx, id, 0, 1<<62)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	del := func(input string, args ...string) (string, error) {
+		var out bytes.Buffer
+		c := &cli{st: st, in: strings.NewReader(input), out: &out}
+		err := c.deleteSamples(ctx, args)
+		return out.String(), err
+	}
+
+	out, err := del("n\n", "--device", "a", "--from", "2025-12-03 13:00", "--to", "2025-12-03 14:30")
+	if err != nil || !strings.Contains(out, "90 samples") || !strings.Contains(out, "first 2025-12-03 13:00 UTC") ||
+		!strings.Contains(out, "last  2025-12-03 14:29 UTC") || !strings.Contains(out, "Aborted") || count("a") != 180 {
+		t.Fatalf("refused: %v\n%s", err, out)
+	}
+	out, err = del("y\n", "--device", "a", "--from", "2025-12-03 13:00", "--to", "2025-12-03 14:30")
+	if err != nil || !strings.Contains(out, "Deleted 90 samples") || count("a") != 90 || count("b") != 180 {
+		t.Fatalf("window: %v\n%s", err, out)
+	}
+	if out, err = del("", "--device", "a", "--from", "2025-12-03 13:00", "--to", "2025-12-03 14:30"); err != nil || !strings.Contains(out, "No samples") {
+		t.Fatalf("empty: %v\n%s", err, out)
+	}
+	if out, err = del("", "--device", "a", "--yes"); err != nil || !strings.Contains(out, "Deleted 90 samples") || count("a") != 0 || count("b") != 180 {
+		t.Fatalf("all: %v\n%s", err, out)
+	}
+	if _, err = del("", "--device", "nope", "--yes"); err == nil {
+		t.Fatal("unknown device accepted")
+	}
+	if _, err = del("", "--device", "b", "--from", "yesterday"); err == nil {
+		t.Fatal("bad time accepted")
+	}
+	if _, err = del("", "--device", "b", "--from", "2025-12-03 14:00", "--to", "2025-12-03 13:00"); err == nil {
+		t.Fatal("from after to accepted")
 	}
 }
 

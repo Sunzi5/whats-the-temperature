@@ -41,6 +41,7 @@ const usage = `Usage: wtt <command> [flags]
   user delete --username NAME
   samples seed --device ID [--days N]
   samples compact
+  samples delete --device ID [--from TIME] [--to TIME] [--yes]   (TIME: "YYYY-MM-DD HH:MM" UTC or unix seconds)
   backup PATH
 
 Environment: WTT_LISTEN (:8080), WTT_DB_PATH (/data/wtt.db), WTT_DEV (false).
@@ -91,7 +92,7 @@ func run(args []string, out io.Writer) error {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	c := &cli{st: st, out: out, cfg: cfg, web: wtt.Web()}
+	c := &cli{st: st, in: os.Stdin, out: out, cfg: cfg, web: wtt.Web()}
 
 	switch cmd {
 	case "device":
@@ -104,6 +105,8 @@ func run(args []string, out io.Writer) error {
 			return c.seed(ctx, rest[1:])
 		case "compact":
 			return c.compact(ctx)
+		case "delete":
+			return c.deleteSamples(ctx, rest[1:])
 		}
 		return errUsage
 	case "backup":

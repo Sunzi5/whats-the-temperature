@@ -134,6 +134,29 @@ func (s *Store) Points(ctx context.Context, deviceID string, from, to, step int6
 	return pts, nil
 }
 
+// SampleRange returns the number of samples with from <= ts < to and the first and last of them.
+func (s *Store) SampleRange(ctx context.Context, deviceID string, from, to int64) (n int64, first, last Sample, err error) {
+	if err = s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM samples WHERE device_id = ? AND ts >= ? AND ts < ?`, deviceID, from, to).Scan(&n); err != nil || n == 0 {
+		return
+	}
+	const q = `SELECT ts, temperature, humidity, rssi FROM samples WHERE device_id = ? AND ts >= ? AND ts < ? ORDER BY ts `
+	if first, err = scanSample(s.db.QueryRowContext(ctx, q+"LIMIT 1", deviceID, from, to)); err != nil {
+		return
+	}
+	last, err = scanSample(s.db.QueryRowContext(ctx, q+"DESC LIMIT 1", deviceID, from, to))
+	return
+}
+
+// DeleteSamples deletes the samples with from <= ts < to and returns how many were removed.
+func (s *Store) DeleteSamples(ctx context.Context, deviceID string, from, to int64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM samples WHERE device_id = ? AND ts >= ? AND ts < ?`, deviceID, from, to)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func mod(a, b int64) int64 {
 	m := a % b
 	if m < 0 {

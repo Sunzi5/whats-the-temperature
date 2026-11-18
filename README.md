@@ -88,6 +88,8 @@ Changes take effect immediately on the running server.
 
 Samples older than a year are compacted to 5-minute averages daily by the server (manually: `wtt samples compact`). Take a backup before the first compaction.
 
+Remove unwanted samples (e.g. test readings before a device was set up) with `wtt samples delete --device ID [--from TIME] [--to TIME]`. Times are UTC (`date -u`), `"YYYY-MM-DD HH:MM"` or unix seconds; `--from` is inclusive, `--to` exclusive, without both all samples of the device are deleted. It shows the count plus first/last sample and asks for confirmation (`--yes` skips it).
+
 ### Backup and restore
 
 ```sh

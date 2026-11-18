@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -23,6 +24,7 @@ import (
 
 type cli struct {
 	st  *store.Store
+	in  io.Reader
 	out io.Writer
 	cfg config.Config
 	web fs.FS
@@ -283,6 +285,81 @@ func (c *cli) compact(ctx context.Context) error {
 	fmt.Fprintf(c.out, "Compacted %d day(s), removed %d samples.\n", days, removed)
 	return nil
 }
+
+func (c *cli) deleteSamples(ctx context.Context, args []string) error {
+	var id, fromS, toS string
+	var yes bool
+	err := parseFlags("samples delete", args, func(fs *flag.FlagSet) {
+		fs.StringVar(&id, "device", "", "device id")
+		fs.StringVar(&fromS, "from", "", `start (inclusive), UTC "YYYY-MM-DD HH:MM" or unix seconds`)
+		fs.StringVar(&toS, "to", "", "end (exclusive), same format")
+		fs.BoolVar(&yes, "yes", false, "skip the confirmation")
+	})
+	if err != nil {
+		return err
+	}
+	if err := required("device", id); err != nil {
+		return err
+	}
+	from, to := int64(math.MinInt64), int64(math.MaxInt64)
+	if fromS != "" {
+		if from, err = parseUTC(fromS); err != nil {
+			return fmt.Errorf("--from: %w", err)
+		}
+	}
+	if toS != "" {
+		if to, err = parseUTC(toS); err != nil {
+			return fmt.Errorf("--to: %w", err)
+		}
+	}
+	if from >= to {
+		return errors.New("--from must be before --to")
+	}
+	if _, err := c.st.Device(ctx, id); err != nil {
+		return notFound(err, "device")
+	}
+
+	n, first, last, err := c.st.SampleRange(ctx, id, from, to)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		fmt.Fprintln(c.out, "No samples in that range.")
+		return nil
+	}
+	fmt.Fprintf(c.out, "Device %s: %d samples\n  first %s (%.1f °C)\n  last  %s (%.1f °C)\n",
+		id, n, fmtUTC(first.TS), first.Temperature, fmtUTC(last.TS), last.Temperature)
+	if !yes {
+		fmt.Fprint(c.out, "Delete? [y/N] ")
+		var line string
+		if c.in != nil {
+			line, _ = bufio.NewReader(c.in).ReadString('\n')
+		}
+		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+			fmt.Fprintln(c.out, "Aborted.")
+			return nil
+		}
+	}
+	removed, err := c.st.DeleteSamples(ctx, id, from, to)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.out, "Deleted %d samples.\n", removed)
+	return nil
+}
+
+func parseUTC(s string) (int64, error) {
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return n, nil
+	}
+	t, err := time.ParseInLocation("2006-01-02 15:04", s, time.UTC)
+	if err != nil {
+		return 0, errors.New(`use "YYYY-MM-DD HH:MM" (UTC) or unix seconds`)
+	}
+	return t.Unix(), nil
+}
+
+func fmtUTC(ts int64) string { return time.Unix(ts, 0).UTC().Format("2006-01-02 15:04 UTC") }
 
 func ptr[T any](v T) *T { return &v }
 
