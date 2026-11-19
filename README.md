@@ -55,7 +55,7 @@ Devices post over plain HTTP; browsers are redirected to HTTPS.
 ### Releasing
 
 1. Bump `VERSION` (patch: fixes; minor: features, dashboards, new sensor columns; major: breaks old firmware or dashboards), commit, optionally `git tag v<version>`.
-2. `./dockerize.sh` builds `linux/arm64` and pushes `woife5/whats-the-temperature:<version>` and `:latest` to Docker Hub (needs `docker login` once).
+2. Pushing a `VERSION` change to `main` triggers `.github/workflows/release.yml`: it runs the tests, then builds and pushes the image (needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repo secrets). Manually, `./dockerize.sh` builds `linux/arm64` and pushes `woife5/whats-the-temperature:<version>` and `:latest` to Docker Hub (needs `docker login` once).
 3. On the VPS: `docker compose pull && docker compose up -d`. Take a `wtt backup` first if the release changes the database.
 
 `WTT_VERSION` in `.env` pins a tag (unset = `latest`); rolling back = set the old tag, pull, up. `docker compose exec wtt /wtt version` shows what is running. Locally, `docker compose up -d --build` builds from source instead.
