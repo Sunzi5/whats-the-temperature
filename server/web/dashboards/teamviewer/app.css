@@ -249,7 +249,6 @@ main {
   top: 0;
   bottom: 0;
   border-radius: 5px;
-  background: linear-gradient(90deg, #3b82f6, #f97316);
 }
 
 .week-row.today {

@@ -72,6 +72,13 @@
     return Math.round(210 - x * 190);
   }
 
+  // Fixed colour scale for the week bars: 18 °C blue → 27 °C orange.
+  function tempColor(t) {
+    const x = Math.min(1, Math.max(0, (t - 18) / 9));
+    const mix = (a, b) => Math.round(a + (b - a) * x);
+    return "rgb(" + mix(0x3b, 0xf9) + ", " + mix(0x82, 0x73) + ", " + mix(0xf6, 0x16) + ")";
+  }
+
   // ---- Current values -----------------------------------------------------
   async function loadLatest() {
     const l = await dev.latest();
@@ -274,7 +281,7 @@
   // ---- This week ------------------------------------------------------------
   async function loadWeek() {
     const from = midnight(-6);
-    const res = await dev.samples({ from, to: nowSec(), step: 3600 });
+    const res = await dev.samples({ from, to: nowSec(), step: 300 });
     const pts = res ? res.points : [];
     const days = [];
     for (let i = 0; i < 7; i++) {
@@ -305,6 +312,7 @@
         bar.className = "week-bar";
         bar.style.left = ((d.lo - lo) / span) * 100 + "%";
         bar.style.width = Math.max(2, ((d.hi - d.lo) / span) * 100) + "%";
+        bar.style.background = "linear-gradient(90deg, " + tempColor(d.lo) + ", " + tempColor(d.hi) + ")";
         track.append(bar);
       }
       const high = document.createElement("span");
@@ -336,7 +344,7 @@
   safe(loadWeek)();
   setInterval(safe(loadLatest), 60 * 1000);
   setInterval(safe(loadDay), 5 * 60 * 1000);
-  setInterval(safe(loadWeek), 30 * 60 * 1000);
+  setInterval(safe(loadWeek), 5 * 60 * 1000);
   setInterval(() => {
     renderUpdated();
     renderClock();
