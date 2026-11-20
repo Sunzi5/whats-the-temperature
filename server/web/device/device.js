@@ -99,10 +99,22 @@
     return Math.max(200, el.clientWidth);
   }
 
+  // withGaps inserts an empty point where readings are missing, so uPlot breaks the line instead of bridging it.
+  function withGaps(pts) {
+    const maxGap = 3 * Math.max(range.step, 60);
+    const out = [];
+    for (const p of pts) {
+      const prev = out[out.length - 1];
+      if (prev && p.ts - prev.ts > maxGap) out.push({ ts: prev.ts + 1, temperature: null, humidity: null });
+      out.push(p);
+    }
+    return out;
+  }
+
   function draw() {
     charts.forEach((c) => c.destroy());
     charts = [];
-    const pts = data ? data.points : [];
+    const pts = data ? withGaps(data.points) : [];
     $("empty").hidden = pts.length > 0;
     $("charts").hidden = pts.length === 0;
     if (!pts.length) return;
