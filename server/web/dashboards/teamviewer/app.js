@@ -2,35 +2,40 @@
   "use strict";
 
   // ---- Settings: change freely ------------------------------------------
-  const DEVICE = "teamviewer";
-  const COMFORT = { tempMin: 20, tempMax: 24, humMin: 40, humMax: 60 };
-  const OFFICE_HOURS = { days: [1, 2, 3, 4, 5], from: 7.5, to: 17 }; // Mon–Fri, 07:30–17:00 (hours, 7.5 = 07:30)
-
-  // Status sentences: the first entry whose `when` matches is shown.
-  // t = temperature (°C), h = humidity (%, may be null).
-  const MOODS = [
-    { when: (t) => t < 18, text: "Brrr. Hoodie weather — maybe close the windows?" },
-    { when: (t) => t < 20, text: "A bit chilly. Hot coffee recommended. ☕" },
-    { when: (t) => t > 27, text: "It's a sauna in here. Windows open, everyone! 🥵" },
-    { when: (t) => t > 24, text: "Getting warm — maybe open a window." },
-    { when: (t, h) => h != null && h < 30, text: "Desert mode: very dry air. Grab some water. 💧" },
-    { when: (t, h) => h != null && h < COMFORT.humMin, text: "A little dry. Stay hydrated!" },
-    { when: (t, h) => h != null && h > 65, text: "Pretty humid. Time for some fresh air." },
-    { when: () => true, text: "Perfect office climate — good time to focus. ✨" },
+  const DEVICES = [
+    { id: "teamviewer", label: "Alpha", color: "#0e8ee9" },
+    { id: "teamviewer-beta", label: "Bravo", color: "#d946ef" },
   ];
+  const COMFORT = { tempMin: 19, tempMax: 25, humMin: 40, humMax: 70 }; // Austrian workplace regulation (AStV)
+  const OFFICE_HOURS = { days: [1, 2, 3, 4, 5], from: 7.5, to: 17 }; // Mon–Fri, 07:30–17:00 (hours, 7.5 = 07:30)
+  const SCALE = { temp: [15, 29], hum: [20, 90] }; // ranges of the bars in the tiles
+  const BLOCK = 900; // comfort strip resolution in seconds
+  const PAST_DAYS = 5; // office days shown under "Past days"
   // ------------------------------------------------------------------------
 
+  const STATES = {
+    ok: { label: "Comfortable", color: "rgba(34, 197, 94, 0.45)" }, // same as .scale-band
+    temp: { label: "Too warm / cold", color: "rgba(249, 115, 22, 0.55)" },
+    air: { label: "Too dry / humid", color: "rgba(234, 179, 8, 0.5)" },
+  };
+
   const $ = (id) => document.getElementById(id);
-  const dev = wtt.of(DEVICE);
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
   const DAY = 86400;
   const OFFLINE_AFTER = 180;
-  let latestTs = null;
-  let chart = null;
+  const sensors = DEVICES.map((d) => Object.assign({ api: wtt.of(d.id), latest: null, tile: null }, d));
+  const charts = [];
   let chartData = null;
 
   const fmt = (v, d) => (v == null ? "–" : v.toFixed(d));
   const nowSec = () => Math.floor(Date.now() / 1000);
   const timeOf = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
   function midnight(offsetDays) {
     const d = new Date();
@@ -39,157 +44,231 @@
     return Math.floor(d.getTime() / 1000);
   }
 
-  function isOfficeHour(ts) {
-    const d = new Date(ts * 1000);
-    const h = d.getHours() + d.getMinutes() / 60;
-    return OFFICE_HOURS.days.includes(d.getDay()) && h >= OFFICE_HOURS.from && h < OFFICE_HOURS.to;
+  const isOfficeDay = (dayStart) => OFFICE_HOURS.days.includes(new Date(dayStart * 1000).getDay());
+
+  // Status sentences: the first entry whose `when` matches is shown.
+  // t = temperature (°C), h = humidity (%, may be null).
+  const MOODS = [
+    { when: (t) => t < COMFORT.tempMin - 2, text: "Brrr. Hoodie weather — maybe close the windows?" },
+    { when: (t) => t < COMFORT.tempMin, text: "A bit chilly. Hot coffee recommended. ☕" },
+    { when: (t) => t > COMFORT.tempMax + 2, text: "It's a sauna in here. Windows open, everyone! 🥵" },
+    { when: (t) => t > COMFORT.tempMax, text: "Getting warm — maybe open a window." },
+    { when: (t, h) => h != null && h < 30, text: "Desert mode: very dry air. Grab some water. 💧" },
+    { when: (t, h) => h != null && h < COMFORT.humMin, text: "A little dry. Stay hydrated!" },
+    { when: (t, h) => h != null && h > COMFORT.humMax, text: "Pretty humid. Time for some fresh air." },
+    { when: () => true, text: "Perfect office climate — good time to focus. ✨" },
+  ];
+
+  // Compare what is displayed: temperature to 0.1 °C, humidity to 1 %.
+  const roundT = (t) => (t == null ? null : Math.round(t * 10) / 10);
+  const roundH = (h) => (h == null ? null : Math.round(h));
+
+  function state(t, h) {
+    t = roundT(t);
+    h = roundH(h);
+    if (t == null) return null;
+    if (t < COMFORT.tempMin || t > COMFORT.tempMax) return "temp";
+    if (h != null && (h < COMFORT.humMin || h > COMFORT.humMax)) return "air";
+    return "ok";
   }
 
-  // Value of the point closest to ts (within 15 min), or null.
-  function valueAt(points, ts, key) {
-    let best = null;
-    for (const p of points) {
-      if (p[key] == null) continue;
-      if (!best || Math.abs(p.ts - ts) < Math.abs(best.ts - ts)) best = p;
+  function statusText(t, h) {
+    t = roundT(t);
+    h = roundH(h);
+    if (t == null) return "No readings from this sensor yet.";
+    return MOODS.find((m) => m.when(t, h)).text;
+  }
+
+  // ---- Tiles ----------------------------------------------------------------
+  function buildTiles() {
+    const box = $("tiles");
+    for (const s of sensors) {
+      const tile = el("div", "card tile");
+      tile.style.setProperty("--dev", s.color);
+      const name = el("div", "tile-name", s.label);
+      const values = el("div", "tile-values");
+      const temp = el("span", "tile-temp", "–");
+      const hum = el("span", "tile-hum", "–");
+      values.append(temp, hum);
+      const status = el("div", "tile-status", "Loading…");
+      const tempScale = buildScale("Temperature", SCALE.temp, COMFORT.tempMin, COMFORT.tempMax, "°");
+      const humScale = buildScale("Humidity", SCALE.hum, COMFORT.humMin, COMFORT.humMax, " %");
+      const seen = el("div", "tile-seen muted");
+      tile.append(name, values, status, tempScale.root, humScale.root, seen);
+      box.append(tile);
+      s.tile = { root: tile, temp, hum, status, tempScale, humScale, seen };
     }
-    return best && Math.abs(best.ts - ts) <= 900 ? best[key] : null;
   }
 
-  function trend(el, now, before, digits, unit, flat) {
-    if (now == null || before == null) {
-      el.textContent = "";
-      return;
-    }
-    const diff = now - before;
-    const arrow = Math.abs(diff) < flat ? "→" : diff > 0 ? "↗" : "↘";
-    const sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
-    el.textContent = arrow + " " + sign + Math.abs(diff).toFixed(digits) + unit + " in the last hour";
+  function buildScale(label, range, lo, hi, unit) {
+    const pos = (v) => clamp01((v - range[0]) / (range[1] - range[0])) * 100 + "%";
+    const root = el("div", "scale-row");
+    const bar = el("div", "scale");
+    const band = el("div", "scale-band");
+    band.style.left = pos(lo);
+    band.style.width = ((hi - lo) / (range[1] - range[0])) * 100 + "%";
+    const dot = el("div", "scale-dot");
+    dot.hidden = true;
+    bar.append(band, dot);
+    const ends = el("div", "scale-ends");
+    ends.append(el("span", null, range[0] + unit), el("span", null, label + " " + lo + "–" + hi + unit), el("span", null, range[1] + unit));
+    root.append(bar, ends);
+    return {
+      root,
+      set(v) {
+        dot.hidden = v == null;
+        if (v != null) dot.style.left = pos(v);
+      },
+    };
   }
 
-  function moodHue(t) {
-    // 18 °C → blue (210), 27 °C → orange (20)
-    const x = Math.min(1, Math.max(0, (t - 18) / 9));
-    return Math.round(210 - x * 190);
-  }
-
-  // Fixed colour scale for the week bars: 18 °C blue → 27 °C orange.
-  function tempColor(t) {
-    const x = Math.min(1, Math.max(0, (t - 18) / 9));
-    const mix = (a, b) => Math.round(a + (b - a) * x);
-    return "rgb(" + mix(0x3b, 0xf9) + ", " + mix(0x82, 0x73) + ", " + mix(0xf6, 0x16) + ")";
-  }
-
-  // ---- Current values -----------------------------------------------------
   async function loadLatest() {
-    const l = await dev.latest();
-    latestTs = l ? l.ts : null;
-    $("temp").textContent = fmt(l && l.temperature, 1);
-    $("hum").textContent = fmt(l && l.humidity, 0);
-    if (l) {
-      const mood = MOODS.find((m) => m.when(l.temperature, l.humidity));
-      $("mood").textContent = mood ? mood.text : "";
-      document.documentElement.style.setProperty("--mood-hue", moodHue(l.temperature));
-    } else {
-      $("mood").textContent = "No readings from the office sensor yet.";
+    await Promise.all(
+      sensors.map(async (s) => {
+        s.latest = await s.api.latest().catch(() => null);
+      }),
+    );
+    for (const s of sensors) {
+      const l = s.latest;
+      const t = l && l.temperature;
+      const h = l && l.humidity;
+      s.tile.temp.textContent = fmt(t, 1) + "°";
+      s.tile.hum.textContent = h == null ? "" : fmt(h, 0) + " %";
+      s.tile.status.textContent = statusText(t, h);
+      s.tile.tempScale.set(t);
+      s.tile.humScale.set(h);
     }
     renderUpdated();
   }
 
   function renderUpdated() {
-    const el = $("updated");
-    if (latestTs == null) {
-      el.textContent = "No data yet";
-      $("hero").classList.add("offline");
+    let newest = null;
+    for (const s of sensors) {
+      const ts = s.latest ? s.latest.ts : null;
+      const offline = ts == null || nowSec() - ts > OFFLINE_AFTER;
+      s.tile.root.classList.toggle("offline", offline);
+      if (ts == null) {
+        s.tile.seen.textContent = "No data yet";
+      } else if (offline) {
+        s.tile.seen.textContent = "Offline since " + new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      } else {
+        s.tile.seen.textContent = "";
+      }
+      if (ts != null && (newest == null || ts > newest)) newest = ts;
+    }
+    const u = $("updated");
+    if (newest == null) {
+      u.textContent = "No data yet";
       return;
     }
-    const s = Math.max(0, nowSec() - latestTs);
-    const offline = s > OFFLINE_AFTER;
-    $("hero").classList.toggle("offline", offline);
-    el.classList.toggle("stale", offline);
-    if (offline) {
-      const d = new Date(latestTs * 1000);
-      el.textContent = "Sensor offline since " + d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-    } else {
-      el.textContent = "Updated " + (s < 90 ? s + " s" : Math.round(s / 60) + " min") + " ago";
-    }
+    const sec = Math.max(0, nowSec() - newest);
+    u.textContent = "Updated " + (sec < 90 ? sec + " s" : Math.round(sec / 60) + " min") + " ago";
   }
 
   function renderClock() {
     $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  // ---- Today, yesterday, trends, comfort, chart ---------------------------
+  // ---- Comfort strips -------------------------------------------------------
+  // Returns one state per office-hours block of the given day (null = no data, "future" = not yet).
+  function blocksFor(points, dayStart) {
+    const byTs = new Map(points.map((p) => [p.ts, p]));
+    const from = dayStart + OFFICE_HOURS.from * 3600;
+    const to = dayStart + OFFICE_HOURS.to * 3600;
+    const out = [];
+    for (let t = from; t < to; t += BLOCK) {
+      if (t > nowSec()) {
+        out.push("future");
+        continue;
+      }
+      const p = byTs.get(t);
+      out.push(p ? state(p.temperature, p.humidity) : null);
+    }
+    return out;
+  }
+
+  function share(blocks) {
+    const known = blocks.filter((b) => b && b !== "future");
+    return known.length ? Math.round((known.filter((b) => b === "ok").length / known.length) * 100) : null;
+  }
+
+  function strip(blocks, thin) {
+    const s = el("div", "strip" + (thin ? " thin" : ""));
+    s.style.gridTemplateColumns = "repeat(" + blocks.length + ", 1fr)";
+    for (const b of blocks) {
+      const c = el("i", b ? "b-" + b : "b-none");
+      if (b && STATES[b]) c.style.background = STATES[b].color;
+      s.append(c);
+    }
+    return s;
+  }
+
+  function renderStrips(today, perSensor) {
+    const box = $("strips");
+    box.replaceChildren();
+    const totals = $("comfort-totals");
+    totals.replaceChildren();
+    if (!isOfficeDay(today)) {
+      box.append(el("div", "muted", "No office hours today."));
+      return;
+    }
+    const axis = el("div", "strip-axis");
+    for (let h = Math.ceil(OFFICE_HOURS.from); h < OFFICE_HOURS.to; h += 2) {
+      const tick = el("span", null, String(h).padStart(2, "0") + ":00");
+      tick.style.left = ((h - OFFICE_HOURS.from) / (OFFICE_HOURS.to - OFFICE_HOURS.from)) * 100 + "%";
+      axis.append(tick);
+    }
+    for (const { s, blocks } of perSensor) {
+      const pct = share(blocks);
+      const row = el("div", "strip-row");
+      const name = el("span", "strip-name", s.label);
+      name.style.setProperty("--dev", s.color);
+      row.append(name, strip(blocks));
+      box.append(row);
+      const t = el("span", "total");
+      t.append(el("b", null, pct == null ? "–" : pct + " %"), document.createTextNode(" " + s.label));
+      totals.append(t);
+    }
+    const axisRow = el("div", "strip-row");
+    axisRow.append(el("span"), axis);
+    box.append(axisRow);
+  }
+
+  function renderStripLegend() {
+    const box = $("strip-legend");
+    for (const k of Object.keys(STATES)) {
+      const key = el("span", "key", STATES[k].label);
+      key.style.setProperty("--k", STATES[k].color);
+      box.append(key);
+    }
+  }
+
+  // ---- Today ----------------------------------------------------------------
   async function loadDay() {
     const today = midnight(0);
-    const yesterday = midnight(-1);
-    const res = await dev.samples({ from: yesterday, to: nowSec(), step: 300 });
-    const pts = res ? res.points : [];
-    const todayPts = pts.filter((p) => p.ts >= today);
-    const ydayPts = pts.filter((p) => p.ts < today);
-
-    // Trends: latest point vs. one hour earlier.
-    const last = todayPts.length ? todayPts[todayPts.length - 1] : pts[pts.length - 1];
-    if (last) {
-      trend($("temp-trend"), last.temperature, valueAt(pts, last.ts - 3600, "temperature"), 1, " °C", 0.2);
-      trend($("hum-trend"), last.humidity, valueAt(pts, last.ts - 3600, "humidity"), 0, " %", 1);
-    }
-
-    // Min / max today.
-    let min = null;
-    let max = null;
-    for (const p of todayPts) {
-      if (!min || p.temperature < min.temperature) min = p;
-      if (!max || p.temperature > max.temperature) max = p;
-    }
-    $("min").textContent = min ? fmt(min.temperature, 1) + " °C" : "–";
-    $("min-at").textContent = min ? "at " + timeOf(min.ts) : "";
-    $("max").textContent = max ? fmt(max.temperature, 1) + " °C" : "–";
-    $("max-at").textContent = max ? "at " + timeOf(max.ts) : "";
-
-    // Compared to yesterday at the same time.
-    const yday = last ? valueAt(ydayPts, last.ts - DAY, "temperature") : null;
-    if (last && yday != null) {
-      const diff = last.temperature - yday;
-      $("vs").textContent =
-        Math.abs(diff) < 0.2 ? "About the same" : (diff > 0 ? "+" : "−") + Math.abs(diff).toFixed(1) + " °C " + (diff > 0 ? "warmer" : "cooler");
-    } else {
-      $("vs").textContent = "–";
-    }
-
-    // Share of today's office hours in the comfort range.
-    const office = todayPts.filter((p) => isOfficeHour(p.ts));
-    if (office.length) {
-      const ok = office.filter(
-        (p) =>
-          p.temperature >= COMFORT.tempMin &&
-          p.temperature <= COMFORT.tempMax &&
-          (p.humidity == null || (p.humidity >= COMFORT.humMin && p.humidity <= COMFORT.humMax)),
-      ).length;
-      const pct = Math.round((ok / office.length) * 100);
-      $("comfort").textContent = pct + " %";
-      $("comfort-fill").style.width = pct + "%";
-      $("comfort-note").textContent = COMFORT.tempMin + "–" + COMFORT.tempMax + " °C, " + COMFORT.humMin + "–" + COMFORT.humMax + " % humidity";
-    } else {
-      $("comfort").textContent = "–";
-      $("comfort-fill").style.width = "0";
-      $("comfort-note").textContent = "No office hours yet today";
-    }
-
-    chartData = { today, todayPts, ydayPts };
-    drawChart();
+    const [fine, coarse] = await Promise.all([
+      Promise.all(sensors.map((s) => s.api.samples({ from: today, to: nowSec(), step: 300 }).catch(() => null))),
+      Promise.all(sensors.map((s) => s.api.samples({ from: today, to: nowSec(), step: BLOCK }).catch(() => null))),
+    ]);
+    renderStrips(
+      today,
+      sensors.map((s, i) => ({ s, blocks: blocksFor(coarse[i] ? coarse[i].points : [], today) })),
+    );
+    chartData = { today, points: fine.map((r) => (r ? r.points : [])) };
+    drawCharts();
   }
 
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  function officeHoursPlugin(today) {
+  function officeHoursPlugin() {
     return {
       hooks: {
         drawClear: (u) => {
-          if (!OFFICE_HOURS.days.includes(new Date(today * 1000).getDay())) return;
-          const x0 = u.valToPos(today + OFFICE_HOURS.from * 3600, "x", true);
-          const x1 = u.valToPos(today + OFFICE_HOURS.to * 3600, "x", true);
+          if (!isOfficeDay(chartData.today)) return;
+          const x0 = u.valToPos(chartData.today + OFFICE_HOURS.from * 3600, "x", true);
+          const x1 = u.valToPos(chartData.today + OFFICE_HOURS.to * 3600, "x", true);
           u.ctx.save();
           u.ctx.fillStyle = "rgba(14, 142, 233, 0.12)";
           u.ctx.fillRect(x0, u.bbox.top, x1 - x0, u.bbox.height);
@@ -199,125 +278,127 @@
     };
   }
 
-  function tooltipPlugin() {
+  function tooltipPlugin(unit, digits) {
     let tip;
-    const row = (label, v, unit, color) =>
-      v == null ? "" : `<div><i style="background:${color}"></i>${label} <b>${v.toFixed(1)} ${unit}</b></div>`;
     return {
       hooks: {
         init: (u) => {
-          tip = document.createElement("div");
-          tip.className = "chart-tip";
+          tip = el("div", "chart-tip");
           tip.hidden = true;
           u.over.appendChild(tip);
-          u.over.addEventListener("mouseleave", () => (tip.hidden = true));
         },
         setCursor: (u) => {
           const i = u.cursor.idx;
-          const [, yda, temp, hum] = u.data;
-          if (i == null || (temp[i] == null && hum[i] == null && yda[i] == null)) {
+          const vals = sensors.map((s, k) => u.data[k + 1][i]);
+          if (i == null || u.cursor.left < 0 || vals.every((v) => v == null)) {
             tip.hidden = true;
             return;
           }
           tip.innerHTML =
             `<div class="chart-tip-time">${timeOf(u.data[0][i])}</div>` +
-            row("Temperature", temp[i], "°C", "#f97316") +
-            row("Humidity", hum[i], "%", "#3b82f6") +
-            row("Yesterday", yda[i], "°C", "rgba(249, 115, 22, 0.45)");
+            sensors
+              .map((s, k) => (vals[k] == null ? "" : `<div><i style="background:${s.color}"></i>${s.label} <b>${vals[k].toFixed(digits)} ${unit}</b></div>`))
+              .join("");
           tip.hidden = false;
           const left = u.cursor.left;
           const flip = left > u.over.clientWidth / 2;
           tip.style.left = flip ? "" : left + 12 + "px";
           tip.style.right = flip ? u.over.clientWidth - left + 12 + "px" : "";
-          tip.style.top = Math.max(0, Math.min(u.cursor.top - 20, u.over.clientHeight - tip.offsetHeight)) + "px";
+          tip.style.top = "4px";
         },
       },
     };
   }
 
   function chartWidth() {
-    return Math.max(260, $("chart").clientWidth);
+    return Math.max(260, $("chart-temp").clientWidth);
   }
 
-  function drawChart() {
-    if (chart) chart.destroy();
-    chart = null;
+  function drawCharts() {
+    while (charts.length) charts.pop().destroy();
     if (!chartData) return;
-    const { today, todayPts, ydayPts } = chartData;
-
-    // Put yesterday and today on one 5-minute grid for today's axis.
+    const { today, points } = chartData;
     const xs = [];
     for (let t = today; t < today + DAY; t += 300) xs.push(t);
-    const byTs = (list, shift) => {
-      const m = new Map(list.map((p) => [p.ts + shift, p]));
-      return (key) => xs.map((t) => (m.has(t) ? m.get(t)[key] : null));
-    };
-    const tod = byTs(todayPts, 0);
-    const yda = byTs(ydayPts, DAY);
+    const series = (key) =>
+      points.map((pts) => {
+        const m = new Map(pts.map((p) => [p.ts, p[key]]));
+        return xs.map((t) => (m.has(t) ? m.get(t) : null));
+      });
 
     const axis = { stroke: cssVar("--muted"), grid: { stroke: cssVar("--border") }, ticks: { stroke: cssVar("--border") } };
-    const opts = {
-      width: chartWidth(),
-      height: 260,
-      legend: { show: false },
-      cursor: { drag: { x: false, y: false } },
-      plugins: [officeHoursPlugin(today), tooltipPlugin()],
-      scales: { x: { time: true, range: [today, today + DAY] }, hum: { range: [0, 100] } },
-      axes: [
-        Object.assign({ values: (u, ticks) => ticks.map((t) => timeOf(t)) }, axis),
-        Object.assign({ size: 48, values: (u, ticks) => ticks.map((t) => t + "°") }, axis),
-        Object.assign({ scale: "hum", side: 1, size: 44, grid: { show: false }, values: (u, ticks) => ticks.map((t) => t + "%") }, axis),
-      ],
-      series: [
-        {},
-        { label: "Yesterday", stroke: "rgba(249, 115, 22, 0.45)", width: 1.5, dash: [5, 4], spanGaps: false },
-        { label: "Temperature", stroke: "#f97316", width: 2.5, fill: "rgba(249, 115, 22, 0.08)" },
-        { label: "Humidity", scale: "hum", stroke: "#3b82f6", width: 1.5 },
-      ],
+    const make = (target, key, unit, digits, fallback, pad, height, clampTo) => {
+      const data = series(key);
+      const opts = {
+        width: chartWidth(),
+        height,
+        legend: { show: false },
+        cursor: { sync: { key: "tv-today" }, drag: { x: false, y: false }, points: { size: 7 } },
+        plugins: [officeHoursPlugin(), tooltipPlugin(unit, digits)],
+        scales: {
+          x: { time: true, range: [today, today + DAY] },
+          y: {
+            range: (u, dmin, dmax) => {
+              let a = (dmin == null ? fallback[0] : dmin) - pad;
+              let b = (dmax == null ? fallback[1] : dmax) + pad;
+              if (clampTo) {
+                a = Math.max(clampTo[0], a);
+                b = Math.min(clampTo[1], b);
+              }
+              return [Math.floor(a), Math.ceil(b)];
+            },
+          },
+        },
+        axes: [
+          Object.assign({ values: (u, ticks) => ticks.map((t) => timeOf(t)) }, axis),
+          Object.assign({ size: 48, values: (u, ticks) => ticks.map((t) => t + unit) }, axis),
+        ],
+        series: [{}].concat(sensors.map((s) => ({ label: s.label, stroke: s.color, width: key === "temperature" ? 2.5 : 2 }))),
+      };
+      charts.push(new uPlot(opts, [xs].concat(data), $(target)));
     };
-    chart = new uPlot(opts, [xs, yda("temperature"), tod("temperature"), tod("humidity")], $("chart"));
+    make("chart-temp", "temperature", "°", 1, [COMFORT.tempMin, COMFORT.tempMax], 1, 220);
+    make("chart-hum", "humidity", "%", 0, [COMFORT.humMin, COMFORT.humMax], 5, 160, [0, 100]);
   }
 
-  // ---- This week ------------------------------------------------------------
-  async function loadWeek() {
-    const from = midnight(-6);
-    const res = await dev.samples({ from, to: nowSec(), step: 300 });
-    const pts = res ? res.points : [];
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const start = midnight(-6 + i);
-      const end = midnight(-5 + i);
-      const temps = pts.filter((p) => p.ts >= start && p.ts < end).map((p) => p.temperature);
-      days.push({ start, lo: temps.length ? Math.min(...temps) : null, hi: temps.length ? Math.max(...temps) : null });
+  function renderChartLegend() {
+    const box = $("chart-legend");
+    for (const s of sensors) {
+      const key = el("span", "key", s.label);
+      key.style.setProperty("--k", s.color);
+      box.append(key);
     }
-    const all = days.filter((d) => d.lo != null);
-    const lo = all.length ? Math.floor(Math.min(...all.map((d) => d.lo))) : 18;
-    const hi = all.length ? Math.ceil(Math.max(...all.map((d) => d.hi))) : 26;
-    const span = Math.max(1, hi - lo);
+    box.append(el("span", "key key-hours", "Office hours"));
+  }
 
+  // ---- Past days --------------------------------------------------------------
+  async function loadWeek() {
+    // The last PAST_DAYS office days before today, newest first.
+    const days = [];
+    for (let i = 1; days.length < PAST_DAYS && i <= 31; i++) {
+      const start = midnight(-i);
+      if (isOfficeDay(start)) days.push(start);
+    }
+    const from = days[days.length - 1];
+    const to = midnight(0);
+    const res = await Promise.all(sensors.map((s) => s.api.samples({ from, to, step: BLOCK }).catch(() => null)));
     const box = $("week");
     box.replaceChildren();
-    for (const d of days) {
-      const row = document.createElement("div");
-      row.className = "week-row" + (d.start === midnight(0) ? " today" : "");
-      const name = document.createElement("span");
-      name.textContent = d.start === midnight(0) ? "Today" : new Date(d.start * 1000).toLocaleDateString([], { weekday: "short" });
-      const low = document.createElement("span");
-      low.className = "lo";
-      low.textContent = d.lo == null ? "–" : d.lo.toFixed(1) + "°";
-      const track = document.createElement("div");
-      track.className = "week-track";
-      if (d.lo != null) {
-        const bar = document.createElement("div");
-        bar.className = "week-bar";
-        bar.style.left = ((d.lo - lo) / span) * 100 + "%";
-        bar.style.width = Math.max(2, ((d.hi - d.lo) / span) * 100) + "%";
-        bar.style.background = "linear-gradient(90deg, " + tempColor(d.lo) + ", " + tempColor(d.hi) + ")";
-        track.append(bar);
-      }
-      const high = document.createElement("span");
-      high.textContent = d.hi == null ? "–" : d.hi.toFixed(1) + "°";
-      row.append(name, low, track, high);
+    for (const start of days) {
+      const row = el("div", "week-row");
+      const name = el("span", "week-day", new Date(start * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "numeric" }));
+      const stack = el("div", "week-stack");
+      const pcts = el("div", "week-pcts");
+      sensors.forEach((s, i) => {
+        const blocks = blocksFor(res[i] ? res[i].points : [], start);
+        stack.append(strip(blocks, true));
+        const p = share(blocks);
+        const pe = el("span", null, p == null ? "–" : p + " %");
+        pe.title = s.label;
+        pe.style.setProperty("--dev", s.color);
+        pcts.append(pe);
+      });
+      row.append(name, stack, pcts);
       box.append(row);
     }
   }
@@ -333,10 +414,13 @@
   let resizeTimer;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => chart && chart.setSize({ width: chartWidth(), height: 260 }), 150);
+    resizeTimer = setTimeout(() => charts.forEach((c) => c.setSize({ width: chartWidth(), height: c.height })), 150);
   });
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawChart);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawCharts);
 
+  buildTiles();
+  renderStripLegend();
+  renderChartLegend();
   renderClock();
   safe(loadSession)();
   safe(loadLatest)();
@@ -344,7 +428,7 @@
   safe(loadWeek)();
   setInterval(safe(loadLatest), 60 * 1000);
   setInterval(safe(loadDay), 5 * 60 * 1000);
-  setInterval(safe(loadWeek), 5 * 60 * 1000);
+  setInterval(safe(loadWeek), 15 * 60 * 1000);
   setInterval(() => {
     renderUpdated();
     renderClock();

@@ -17,67 +17,39 @@
     <header class="tv-head">
       <div>
         <div class="tv-brand">TeamViewer Office</div>
-        <h1>Climate now</h1>
+        <h1>2nd floor climate</h1>
       </div>
       <div class="tv-clock" id="clock">–</div>
     </header>
 
-    <section class="hero" id="hero">
-      <div class="hero-values">
-        <div class="hero-value">
-          <div class="hero-label">Temperature</div>
-          <div class="hero-big"><span id="temp">–</span><span class="unit">°C</span></div>
-          <div class="trend" id="temp-trend"></div>
-        </div>
-        <div class="hero-value">
-          <div class="hero-label">Humidity</div>
-          <div class="hero-big"><span id="hum">–</span><span class="unit">%</span></div>
-          <div class="trend" id="hum-trend"></div>
-        </div>
+    <section class="tiles" id="tiles"></section>
+
+    <section class="card block">
+      <div class="block-head">
+        <h2>Comfortable office hours</h2>
+        <div class="comfort-totals" id="comfort-totals"></div>
       </div>
-      <p class="mood" id="mood">Checking the office air…</p>
+      <div class="strips" id="strips"></div>
+      <div class="legend" id="strip-legend"></div>
     </section>
 
-    <section class="facts">
-      <div class="card fact">
-        <div class="fact-label">Coolest today</div>
-        <div class="fact-value" id="min">–</div>
-        <div class="muted" id="min-at"></div>
+    <section class="card block">
+      <div class="block-head">
+        <h2>Today</h2>
+        <div class="legend" id="chart-legend"></div>
       </div>
-      <div class="card fact">
-        <div class="fact-label">Warmest today</div>
-        <div class="fact-value" id="max">–</div>
-        <div class="muted" id="max-at"></div>
-      </div>
-      <div class="card fact">
-        <div class="fact-label">Compared to yesterday</div>
-        <div class="fact-value" id="vs">–</div>
-        <div class="muted">same time yesterday</div>
-      </div>
-      <div class="card fact">
-        <div class="fact-label">Comfortable office hours</div>
-        <div class="fact-value" id="comfort">–</div>
-        <div class="comfort-bar"><div id="comfort-fill"></div></div>
-        <div class="muted" id="comfort-note"></div>
-      </div>
+      <div class="chart-label">Temperature</div>
+      <div class="chart" id="chart-temp"></div>
+      <div class="chart-label">Humidity</div>
+      <div class="chart" id="chart-hum"></div>
     </section>
 
-    <section class="card chart">
-      <div class="chart-head">
-        <h2>Today in the office</h2>
-        <div class="legend">
-          <span class="key key-temp">Temperature</span>
-          <span class="key key-yday">Yesterday</span>
-          <span class="key key-hum">Humidity</span>
-          <span class="key key-hours">Office hours</span>
-        </div>
+    <section class="card block">
+      <div class="block-head">
+        <h2>Past days</h2>
+        <div class="muted">comfortable share of office hours</div>
       </div>
-      <div id="chart"></div>
-    </section>
-
-    <section class="card week">
-      <h2>This week</h2>
-      <div class="week-rows" id="week"></div>
+      <div class="week" id="week"></div>
     </section>
 
     <footer class="tv-foot">
