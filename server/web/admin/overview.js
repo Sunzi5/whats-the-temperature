@@ -3,8 +3,6 @@
 
   const list = document.getElementById("devices");
   const status = document.getElementById("status");
-  const boards = document.getElementById("dashboards");
-  const boardsSection = document.getElementById("dashboards-section");
 
   function el(tag, props, children) {
     const n = document.createElement(tag);
@@ -46,41 +44,29 @@
     ]);
   }
 
-  async function load() {
+  function render(devices) {
+    list.replaceChildren(...devices.map(tile));
+    status.textContent = "No devices yet.";
+    status.hidden = devices.length > 0;
+  }
+
+  function failed(err) {
+    status.textContent = "Could not load devices.";
+    status.hidden = false;
+    console.error(err);
+  }
+
+  // admin.js does the initial load and reloads after changes; the timer only refreshes tiles.
+  async function refresh() {
     try {
-      const devices = await window.wtt.devices();
-      if (!devices.length) {
-        list.replaceChildren();
-        status.textContent = "No devices yet.";
-        status.hidden = false;
-        return;
-      }
-      list.replaceChildren(...devices.map(tile));
-      status.hidden = true;
+      const res = await fetch("/api/admin/devices", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      render(await res.json());
     } catch (err) {
-      status.textContent = "Could not load devices.";
-      status.hidden = false;
-      console.error(err);
+      failed(err);
     }
   }
 
-  function board(b) {
-    const children = [el("span", { textContent: b.name })];
-    if (b.public) children.push(el("span", { className: "badge", textContent: "public" }));
-    return el("a", { className: "card tile board", href: "/d/" + encodeURIComponent(b.name) + "/" }, children);
-  }
-
-  async function loadDashboards() {
-    try {
-      const list = await window.wtt.dashboards();
-      boards.replaceChildren(...list.map(board));
-      boardsSection.hidden = list.length === 0;
-    } catch (err) {
-      console.error(err);
-    }
-  }
-
-  load();
-  loadDashboards();
-  setInterval(load, 60000);
+  window.wttTiles = { render, failed };
+  setInterval(refresh, 60000);
 })();

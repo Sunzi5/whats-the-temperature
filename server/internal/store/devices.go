@@ -42,8 +42,8 @@ func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 
 func (s *Store) CreateDevice(ctx context.Context, d Device) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO devices (id, name, ingest_secret, created_at) VALUES (?, ?, ?, ?)`,
-		d.ID, d.Name, d.IngestSecret, d.CreatedAt)
+		`INSERT INTO devices (id, name, ingest_secret, public, created_at) VALUES (?, ?, ?, ?, ?)`,
+		d.ID, d.Name, d.IngestSecret, d.Public, d.CreatedAt)
 	if isConstraint(err) {
 		return ErrConflict
 	}

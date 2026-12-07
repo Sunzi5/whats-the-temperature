@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Admin · What's the Temperature</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="overview.css">
+  <link rel="stylesheet" href="admin.css">
+  <script src="/api.js" defer></script>
+  <script src="overview.js" defer></script>
+  <script src="admin.js" defer></script>
+</head>
+<body>
+  <main>
+    <p class="back"><a href="/">← Home</a></p>
+    <header class="bar">
+      <h1>Admin</h1>
+      <form class="inline" method="post" action="/logout">
+        <button type="submit">Log out</button>
+      </form>
+    </header>
+
+    <h2 class="section-title">Today</h2>
+    <div id="devices" class="grid"></div>
+    <p id="status" class="empty">Loading…</p>
+
+    <h2 class="section-title">Manage devices</h2>
+    <form id="device-create" class="card form-row">
+      <label>ID <input name="id" required maxlength="64" pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off"></label>
+      <label>Name <input name="name" required maxlength="100" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" name="public"> Public</label>
+      <button type="submit" class="primary">Create device</button>
+    </form>
+    <div id="device-msg" class="msg" hidden></div>
+    <div id="device-list" class="stack"></div>
+
+    <h2 class="section-title">Manage users</h2>
+    <form id="user-create" class="card form-row">
+      <label>Username <input name="username" required maxlength="32" pattern="[a-z0-9_.\-]{2,32}" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" name="admin"> Admin</label>
+      <button type="submit" class="primary">Create user</button>
+    </form>
+    <div id="user-msg" class="msg" hidden></div>
+    <div id="user-list" class="stack"></div>
+  </main>
+</body>
+</html>

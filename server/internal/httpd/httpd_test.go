@@ -46,6 +46,8 @@ func testFS() fstest.MapFS {
 		"DASHBOARD_API.md":                  {Data: []byte("DOCS")},
 		"device/index.html":                 {Data: []byte("DEVICE")},
 		"device/device.js":                  {Data: []byte("DEVICEJS")},
+		"admin/index.html":                  {Data: []byte("ADMIN")},
+		"admin/admin.js":                    {Data: []byte("ADMINJS")},
 		"dashboards/alice/index.html":       {Data: []byte("ALICE")},
 		"dashboards/alice/dashboard.json":   {Data: []byte(`{"devices":["wtt-a"]}`)},
 		"dashboards/alice/assets/style.css": {Data: []byte("ALICECSS")},
@@ -88,7 +90,7 @@ func newEnv(t *testing.T, dev bool) *env {
 		}
 	}
 	hash, _ := auth.HashPassword(password)
-	if err := st.CreateUser(ctx, "alice", hash, 1); err != nil {
+	if err := st.CreateUser(ctx, "alice", hash, false, 1); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -278,7 +280,8 @@ func TestIngestAndViewEndToEnd(t *testing.T) {
 		t.Fatal("device still online after 10 min")
 	}
 
-	list := decode[[]map[string]any](t, e.do(req{path: "/api/devices", https: true, cookie: c}))
+	e.st.SetAdmin(ctx, "alice", true, false)
+	list := decode[[]map[string]any](t, e.do(req{path: "/api/admin/devices", https: true, cookie: c}))
 	if len(list) != 2 || list[0]["id"] != "wtt-a" || list[0]["latest"] == nil || list[1]["latest"] != nil {
 		t.Fatalf("devices = %v", list)
 	}
@@ -291,13 +294,13 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestHTTPRedirects(t *testing.T) {
 	e := newEnv(t, false)
-	for _, p := range []string{"/", "/login", "/device/wtt-a/", "/d/alice/", "/api/devices", "/api/devices/wtt-a/latest", "/api/session", "/style.css", "/api.js"} {
+	for _, p := range []string{"/", "/login", "/device/wtt-a/", "/d/alice/", "/api/dashboards", "/api/devices/wtt-a/latest", "/api/session", "/style.css", "/api.js"} {
 		w := e.do(req{path: p + "?x=1"})
 		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "https://example.com"+p+"?x=1" {
 			t.Errorf("%s: %d %q", p, w.Code, w.Header().Get("Location"))
 		}
 	}
-	for _, p := range []string{"/d/alice/", "/api/devices"} {
+	for _, p := range []string{"/d/alice/", "/api/dashboards"} {
 		w := e.do(req{path: p, header: map[string]string{"X-Forwarded-Proto": "http"}})
 		if w.Code != http.StatusMovedPermanently {
 			t.Errorf("%s with proto http: %d", p, w.Code)
@@ -329,8 +332,10 @@ func TestHTTPRedirects(t *testing.T) {
 func TestEveryRouteNeedsSession(t *testing.T) {
 	e := newEnv(t, false)
 	pages := []string{"/", "/device/wtt-a", "/device/wtt-a/", "/device/wtt-a/device.js", "/device/nope/", "/d/alice", "/d/alice/",
-		"/d/alice/assets/style.css", "/d/carol/", "/d/carol/PUBLIC", "/d/nope/", "/index.html", "/overview.js", "/whatever"}
-	apis := []string{"/api/devices", "/api/dashboards", "/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices/wtt-a/samples?from=0&to=10", "/api/devices/nope"}
+		"/d/alice/assets/style.css", "/d/carol/", "/d/carol/PUBLIC", "/d/nope/", "/index.html", "/home.js", "/whatever",
+		"/admin", "/admin/", "/admin/admin.js", "/admin/nope"}
+	apis := []string{"/api/dashboards", "/api/devices/wtt-a", "/api/devices/wtt-a/latest", "/api/devices/wtt-a/samples?from=0&to=10", "/api/devices/nope",
+		"/api/me", "/api/admin/devices", "/api/admin/users", "/api/admin/devices/wtt-a/samples?from=0&to=10", "/api/admin/nope"}
 	expired := "expired-token"
 	e.st.CreateSession(ctx, auth.HashToken(expired), "alice", e.now.Unix()-1)
 	for _, cookie := range []string{"", "garbage", expired} {
@@ -468,7 +473,7 @@ func TestPublicDevice(t *testing.T) {
 	for _, sub := range []string{"", "/latest", "/samples?from=0&to=10"} {
 		sameAnon(t, e, "/api/devices/wtt-a"+sub, "/api/devices/wtt-z"+sub, "wtt-a", "wtt-z")
 	}
-	for _, p := range []string{"/", "/api/devices", "/api/dashboards", "/overview.js"} {
+	for _, p := range []string{"/", "/api/admin/devices", "/api/dashboards", "/overview.js"} {
 		if w := e.do(req{path: p, https: true}); w.Code == http.StatusOK {
 			t.Errorf("%s reachable without login", p)
 		}
@@ -511,7 +516,7 @@ func TestPublicDashboard(t *testing.T) {
 			t.Errorf("%s: %d", p, w.Code)
 		}
 	}
-	for _, p := range []string{"/api/devices", "/device/wtt-a/"} {
+	for _, p := range []string{"/api/admin/devices", "/device/wtt-a/"} {
 		if w := e.do(req{path: p, https: true}); w.Code == http.StatusOK {
 			t.Errorf("%s reachable via public dashboard", p)
 		}
@@ -549,7 +554,7 @@ func TestLogin(t *testing.T) {
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("logout: %d", w.Code)
 	}
-	if w := e.do(req{path: "/api/devices", https: true, cookie: c.Value}); w.Code != http.StatusUnauthorized {
+	if w := e.do(req{path: "/api/me", https: true, cookie: c.Value}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("session valid after logout: %d", w.Code)
 	}
 
@@ -558,14 +563,14 @@ func TestLogin(t *testing.T) {
 		t.Fatalf("logout-all deleted %d", n)
 	}
 	for _, c := range []string{c1, c2} {
-		if w := e.do(req{path: "/api/devices", https: true, cookie: c}); w.Code != http.StatusUnauthorized {
+		if w := e.do(req{path: "/api/me", https: true, cookie: c}); w.Code != http.StatusUnauthorized {
 			t.Fatalf("session valid after logout-all: %d", w.Code)
 		}
 	}
 
 	c3 := e.login()
 	e.now = e.now.Add(sessionLifetime + time.Second)
-	if w := e.do(req{path: "/api/devices", https: true, cookie: c3}); w.Code != http.StatusUnauthorized {
+	if w := e.do(req{path: "/api/me", https: true, cookie: c3}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("expired session accepted: %d", w.Code)
 	}
 }

@@ -83,7 +83,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) staticFile(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("path")
 	top, _, _ := strings.Cut(name, "/")
-	if name == "login.html" || top == "dashboards" || top == "device" || strings.HasSuffix(name, ".md") {
+	if name == "login.html" || top == "dashboards" || top == "device" || top == "admin" || strings.HasSuffix(name, ".md") {
 		http.NotFound(w, r)
 		return
 	}

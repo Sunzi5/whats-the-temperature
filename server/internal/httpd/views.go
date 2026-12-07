@@ -69,24 +69,6 @@ func (s *Server) internalError(w http.ResponseWriter, msg string, err error) {
 	writeError(w, http.StatusInternalServerError, "internal")
 }
 
-func (s *Server) apiDevices(w http.ResponseWriter, r *http.Request) {
-	devices, err := s.store.Devices(r.Context())
-	if err != nil {
-		s.internalError(w, "list devices", err)
-		return
-	}
-	out := make([]deviceListItem, 0, len(devices))
-	for _, d := range devices {
-		l, err := s.latest(r.Context(), d)
-		if err != nil {
-			s.internalError(w, "latest", err)
-			return
-		}
-		out = append(out, deviceListItem{deviceJSON: s.deviceJSON(d), Latest: l})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
 type dashboardJSON struct {
 	Name   string `json:"name"`
 	Public bool   `json:"public"`

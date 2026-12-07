@@ -161,10 +161,17 @@ func (c *cli) printDefines(id, secret string) {
 }
 
 func (c *cli) user(ctx context.Context, sub string, args []string) error {
-	var username string
+	var username, adminS string
+	var admin bool
 	err := parseFlags("user "+sub, args, func(fs *flag.FlagSet) {
 		if sub != "list" {
 			fs.StringVar(&username, "username", "", "username")
+		}
+		switch sub {
+		case "create":
+			fs.BoolVar(&admin, "admin", false, "grant admin rights")
+		case "set-admin":
+			fs.StringVar(&adminS, "admin", "", "true or false")
 		}
 	})
 	if err != nil {
@@ -188,7 +195,7 @@ func (c *cli) user(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		if sub == "create" {
-			err = c.st.CreateUser(ctx, username, hash, time.Now().Unix())
+			err = c.st.CreateUser(ctx, username, hash, admin, time.Now().Unix())
 			if errors.Is(err, store.ErrConflict) {
 				return errors.New("user already exists")
 			}
@@ -207,11 +214,29 @@ func (c *cli) user(ctx context.Context, sub string, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "USERNAME\tCREATED")
+		fmt.Fprintln(tw, "USERNAME\tADMIN\tCREATED")
 		for _, u := range users {
-			fmt.Fprintf(tw, "%s\t%s\n", u.Username, fmtTime(&u.CreatedAt))
+			fmt.Fprintf(tw, "%s\t%t\t%s\n", u.Username, u.Admin, fmtTime(&u.CreatedAt))
 		}
 		return tw.Flush()
+
+	case "set-admin":
+		if err := required("admin", adminS); err != nil {
+			return err
+		}
+		a, err := strconv.ParseBool(adminS)
+		if err != nil {
+			return errors.New("--admin must be true or false")
+		}
+		if err := c.st.SetAdmin(ctx, username, a, false); err != nil {
+			return notFound(err, "user")
+		}
+		if a {
+			fmt.Fprintf(c.out, "User %s is now an admin.\n", username)
+		} else {
+			fmt.Fprintf(c.out, "User %s is no longer an admin.\n", username)
+		}
+		return nil
 
 	case "logout-all":
 		n, err := c.st.DeleteUserSessions(ctx, username)
@@ -222,7 +247,7 @@ func (c *cli) user(ctx context.Context, sub string, args []string) error {
 		return nil
 
 	case "delete":
-		if err := c.st.DeleteUser(ctx, username); err != nil {
+		if err := c.st.DeleteUser(ctx, username, false); err != nil {
 			return notFound(err, "user")
 		}
 		fmt.Fprintf(c.out, "User %s deleted.\n", username)

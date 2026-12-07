@@ -15,7 +15,7 @@ Requires Go ≥ 1.27.
 cd server
 export WTT_DEV=true WTT_DB_PATH=./dev.db
 go run ./cmd/wtt device create --id wtt-a3f9 --name "Wolfgang's office"
-go run ./cmd/wtt user create --username alice          # prints the password
+go run ./cmd/wtt user create --username wolfgang --admin   # prints the password
 go run ./cmd/wtt samples seed --device wtt-a3f9 --days 7
 go run ./cmd/wtt serve
 ```
@@ -58,9 +58,17 @@ Devices post over plain HTTP; browsers are redirected to HTTPS.
 2. Pushing a `VERSION` change to `main` triggers `.github/workflows/release.yml`: it runs the tests, then builds and pushes the image (needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repo secrets). Manually, `./dockerize.sh` builds `linux/arm64` and pushes `woife5/whats-the-temperature:<version>` and `:latest` to Docker Hub (needs `docker login` once).
 3. On the VPS: `docker compose pull && docker compose up -d`. Take a `wtt backup` first if the release changes the database.
 
-`WTT_VERSION` in `.env` pins a tag (unset = `latest`); rolling back = set the old tag, pull, up. `docker compose exec wtt /wtt version` shows what is running. Locally, `docker compose up -d --build` builds from source instead.
+`WTT_VERSION` in `.env` pins a tag (unset = `latest`); rolling back = set the old tag, pull, up. `docker compose exec wtt /wtt version` shows what is running. A binary refuses a database migrated by a newer release, so rolling back across a schema change (e.g. 0.5.0 → 0.4.0) needs the backup taken before the upgrade. Locally, `docker compose up -d --build` builds from source instead.
 
 ## Admin
+
+Log in as an admin and open `/admin/` to manage devices and users in the browser. Bootstrap the first admin with the CLI:
+
+```sh
+docker compose exec wtt /wtt user create --username wolfgang --admin
+```
+
+The web UI never removes the last admin; the CLI can (recovery: `wtt user set-admin --username NAME --admin true`).
 
 The image is distroless, so run the binary directly:
 
@@ -79,7 +87,8 @@ ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'
 | Public dashboard page (data still per device) | add an empty `server/web/dashboards/<name>/PUBLIC` file and deploy |
 | New secret (reflash) | `wtt device rotate-secret --id wtt-a3f9` |
 | Delete device + data | `wtt device delete --id wtt-a3f9` |
-| New friend | `wtt user create --username alice` (prints password) |
+| New friend | `wtt user create --username alice` (prints password, `--admin` for admin rights) |
+| Grant/revoke admin | `wtt user set-admin --username alice --admin true\|false` |
 | Reset password | `wtt user set-password --username alice` |
 | Log out everywhere | `wtt user logout-all --username alice` |
 | Remove friend | `wtt user delete --username alice` / `wtt user list` |

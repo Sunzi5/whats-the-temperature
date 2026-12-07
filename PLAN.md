@@ -20,7 +20,7 @@ Load is tiny. Maintainability, ease of use and easy extension (new sensors, new 
 - **WiFi compiled in** at flash time: the friend's network plus the owner's guest network as fallback. Changing WiFi = reflash.
 - **Devices are USB-powered and always on.** No deep sleep.
 - **Further sensors** (e.g. a real CO₂ sensor like the SCD41) can be added later: a nullable column, a JSON field and a dashboard tile.
-- **Admin via CLI** run inside the container over SSH (§7). No admin UI.
+- **Admin via CLI** run inside the container over SSH (§7), plus an admin web area at `/admin/` for users with the admin flag (bootstrap the first admin via CLI).
 - **Out of scope (v1):** runtime WiFi provisioning, offline buffering, OTA, alerts, rate limiting (except login), TLS on the device, replay protection, self-service password reset.
 
 ---
@@ -41,7 +41,8 @@ Delete `api/` (Rust prototype, nothing to keep).
 │   ├── cmd/wtt/              # single binary: serve + admin subcommands
 │   ├── internal/             # config, store (+ migrations), auth, http handlers, hmac
 │   └── web/                  # embedded frontend
-│       ├── login.html, index.html   # login page, overview of all devices
+│       ├── login.html, index.html   # login page, landing page (dashboards)
+│       ├── admin/            # admin area: device overview + device/user management
 │       ├── api.js            # tiny fetch helper shared by all dashboards
 │       ├── lib/              # vendored uPlot
 │       ├── device/           # standard device view, served at /device/<id>/
@@ -136,8 +137,8 @@ nginx-proxy forwards HTTP and HTTPS to the same app; the app sees the scheme in 
 ### 4.4 View API and dashboards
 
 ```
-GET /                               -> overview: devices + dashboards                  (session)
-GET /api/devices                    -> [{"id","name","last_seen_at","online","latest"}] (session)
+GET /                               -> landing page: hello, dashboards, admin link     (session)
+GET /api/me                         -> {"username","admin"}                             (session)
 GET /api/dashboards                 -> [{"name","public"}]                              (session)
 GET /api/session                    -> {"logged_in"}                                    (always)
 GET /device/<id>/[<asset>]          -> standard device view                  (session or public device)
@@ -147,6 +148,23 @@ GET /api/devices/<id>/samples?from=&to=&step=
                                     -> {"from","to","step","points":[{"ts","temperature","humidity"},...]}
 GET /d/<name>/[<asset>]             -> files of web/dashboards/<name>/       (session or public dashboard)
 GET /api.js, /lib/**                -> shared static assets
+```
+
+Admin routes (admin flag required, checked on every request; logged out → `401`/login redirect, logged-in non-admins → `404` like an unknown route). Every action logs one `admin action` line with actor, action and target, never secrets:
+
+```
+GET  /admin/[<asset>]                                     -> admin page
+GET  /api/admin/devices                                   -> [{"id","name","last_seen_at","online","latest","public","fw","created_at"}]
+POST /api/admin/devices {"id","name","public"}            -> 201 device + "secret" (shown once)
+PATCH /api/admin/devices/<id> {"name"?,"public"?}         -> device
+DELETE /api/admin/devices/<id>                            -> 204
+GET|DELETE /api/admin/devices/<id>/samples?from=&to=      -> {"count","first","last"} | {"deleted"}   ([from,to), unix s)
+GET  /api/admin/users                                     -> [{"username","admin","created_at"}]
+POST /api/admin/users {"username","admin"}                -> 201 {"username","password"} (shown once)
+PATCH /api/admin/users/<u> {"admin"}                      -> {"username","admin"} | 409 {"error":"last_admin"}
+DELETE /api/admin/users/<u>                               -> 204 | 409 {"error":"last_admin"}
+POST /api/admin/users/<u>/reset-password                  -> {"username","password"}
+POST /api/admin/users/<u>/logout                          -> {"deleted"}
 ```
 
 - `online` = seen within 180 s. Unknown device/dashboard with a session → `404`; without a session identical to a private one (`401` / redirect to login).
@@ -168,8 +186,9 @@ wtt device rotate-secret --id wtt-a3f9                   # reflash required
 
 wtt dashboard list                                       # embedded dashboards + public flag
 
-wtt user create --username alice                         # prints a generated password
+wtt user create --username alice [--admin]               # prints a generated password
 wtt user list
+wtt user set-admin --username alice --admin true|false   # may remove the last admin (recovery)
 wtt user set-password --username alice                   # prints a new generated password
 wtt user logout-all --username alice                     # deletes all of alice's sessions
 wtt user delete --username alice
@@ -197,8 +216,9 @@ All changes take effect immediately on the running server (same DB file).
 
 ## 5. Frontend
 
-- **Login page** and **overview** (`/`): one tile per device with name, online badge and current values, linking to `/device/<id>/`, plus a list of dashboards. Logout button.
-- **`api.js`**: `wtt.devices()`, `wtt.dashboards()`, `wtt.session()`, `wtt.of(id)` → `device()`, `latest()`, `samples({from,to,step})`, `range(hoursBack, step)`; `of` returns `null` on 401/404.
+- **Login page** and **landing page** (`/`): "Hi <username>", list of dashboards, logout button, link to `/admin/` for admins.
+- **Admin area** (`/admin/`, admins only): one tile per device with name, online badge and current values, linking to `/device/<id>/`; device management (create, rename, public, delete a UTC sample range with preview, delete) and user management (create, reset password, log out everywhere, admin flag, delete). Secrets and generated passwords are shown once. Rotating a device secret is CLI-only. The web never removes the last admin.
+- **`api.js`**: `wtt.dashboards()`, `wtt.session()`, `wtt.of(id)` → `device()`, `latest()`, `samples({from,to,step})`, `range(hoursBack, step)`; `of` returns `null` on 401/404.
 - **Device view:** device name + online badge, two "now" tiles with "updated N s ago", ranges `1h / 24h / 7d / 30d` (raw / 300 / 1800 / 3600 s), two uPlot charts with shared x-axis, auto-refresh, empty state, link back to the overview (or "Log in" when not logged in). Dark/light via `prefers-color-scheme`. Works at 375 px.
 - **`DASHBOARD_API.md`**: directory contract, JSON shapes, limits, local dev with `WTT_DEV=true` and `samples seed`, PR process (only touch your own directory; live after next deploy), a minimal example.
 
@@ -273,7 +293,7 @@ Parts and wiring, enclosure layout, PlatformIO flash/monitor, provisioning (`wtt
 
 - One DNS record. `.env`: `DOMAIN`, `PROXY_NETWORK`.
 - **Admin:** SSH into the VPS, then `docker compose exec wtt /wtt <command>` (distroless has no shell; the binary is run directly). From the laptop as a one-liner: `ssh vps 'cd <dir> && docker compose exec -T wtt /wtt device list'`.
-- **Backup:** `wtt backup /data/backup.db`, then `docker compose cp`. Restore: stop, replace DB (and `-wal`/`-shm`), start.
+- **Backup:** `wtt backup /data/backup.db`, then `docker compose cp`. Restore: stop, replace DB (and `-wal`/`-shm`), start. Rolling back to 0.4.0 needs a backup from before the 0.5.0 upgrade: 0.4.0 refuses the schema version 2 database.
 - **Local dev:** `WTT_DEV=true WTT_DB_PATH=./dev.db go run ./cmd/wtt serve` in `server/`, create a user with the CLI, browse `http://localhost:8080`.
 
 ---

@@ -6,24 +6,22 @@
   <link rel="icon" href="data:,">
   <title>What's the Temperature</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/overview.css">
+  <link rel="stylesheet" href="/home.css">
   <script src="/api.js" defer></script>
-  <script src="/overview.js" defer></script>
+  <script src="/home.js" defer></script>
 </head>
 <body>
   <main>
     <header class="bar">
-      <h1>What's the Temperature</h1>
+      <h1 id="hello">What's the Temperature</h1>
+      <a id="admin-link" class="button" href="/admin/" hidden>Admin</a>
       <form class="inline" method="post" action="/logout">
         <button type="submit">Log out</button>
       </form>
     </header>
-    <div id="devices" class="grid"></div>
+    <h2 class="section-title">Dashboards</h2>
+    <div id="dashboards" class="grid"></div>
     <p id="status" class="empty">Loading…</p>
-    <section id="dashboards-section" hidden>
-      <h2 class="section-title">Dashboards</h2>
-      <div id="dashboards" class="grid"></div>
-    </section>
   </main>
 </body>
 </html>

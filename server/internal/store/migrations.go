@@ -40,4 +40,5 @@ CREATE TABLE meta (
   value TEXT NOT NULL
 );
 `,
+	`ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;`,
 }

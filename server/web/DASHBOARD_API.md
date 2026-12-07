@@ -40,7 +40,6 @@ The browser sends the session cookie automatically. Timestamps are unix seconds.
 | `GET /api/devices/<id>` | `{"id":"wtt-a3f9","name":"Wolfgang's office","last_seen_at":1762700000,"online":true,"public":false,"logged_in":true}` |
 | `GET /api/devices/<id>/latest` | `{"ts":1762700000,"temperature":22.4,"humidity":47.2,"rssi":-61}` or `404 {"error":"no_data"}` |
 | `GET /api/devices/<id>/samples?from=&to=&step=` | `{"from":…,"to":…,"step":300,"points":[{"ts":…,"temperature":22.4,"humidity":47.2}, …]}` |
-| `GET /api/devices` | all devices incl. `latest` (login required) |
 | `GET /api/dashboards` | `[{"name":"alice","public":true}, …]` (login required) |
 | `GET /api/session` | `{"logged_in":false}` (always allowed) |
 
@@ -61,12 +60,12 @@ await kitchen.latest();                      // latest sample
 await kitchen.samples({ from, to, step });   // `to` defaults to now
 await kitchen.range(24, 300);                // last 24 h, 5-min averages
 await wtt.session();                         // {logged_in}
-await wtt.devices();                         // all devices (login required)
+await wtt.me();                              // {username, admin} (login required)
 await wtt.dashboards();                      // all dashboards (login required)
 ```
 
 - `wtt.of(id)` helpers return **`null`** on `401`, `404` or `no_data`, so a private device just shows as "–" for visitors instead of redirecting them. Other errors throw.
-- `wtt.devices()` and `wtt.dashboards()` redirect to `/login` on `401`.
+- `wtt.dashboards()` redirects to `/login` on `401`.
 - On a public dashboard, use `wtt.session()` to show a link to `/login?next=…` for visitors who aren't logged in.
 
 ## Minimal example

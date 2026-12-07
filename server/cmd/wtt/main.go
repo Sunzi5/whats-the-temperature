@@ -34,8 +34,9 @@ const usage = `Usage: wtt <command> [flags]
   device delete --id ID
   device rotate-secret --id ID
   dashboard list
-  user create --username NAME
+  user create --username NAME [--admin]
   user list
+  user set-admin --username NAME --admin true|false
   user set-password --username NAME
   user logout-all --username NAME
   user delete --username NAME

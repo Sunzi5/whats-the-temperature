@@ -39,9 +39,9 @@
   }
 
   window.wtt = {
-    devices: () => get("/api/devices"),
     dashboards: () => get("/api/dashboards"),
     session: () => get("/api/session"),
+    me: () => get("/api/me"),
     of,
   };
 })();

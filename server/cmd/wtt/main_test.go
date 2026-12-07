@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -64,6 +65,29 @@ func TestCLI(t *testing.T) {
 	out, err = cmd(t, "user", "create", "--username", "alice")
 	if err != nil || !strings.Contains(out, "Password: ") {
 		t.Fatalf("user create: %v %s", err, out)
+	}
+	if out, err := cmd(t, "user", "create", "--username", "root", "--admin"); err != nil || !strings.Contains(out, "Password: ") {
+		t.Fatalf("admin create: %v %s", err, out)
+	}
+	if out, _ := cmd(t, "user", "list"); !regexp.MustCompile(`alice\s+false`).MatchString(out) || !regexp.MustCompile(`root\s+true`).MatchString(out) {
+		t.Fatalf("user list:\n%s", out)
+	}
+	if _, err := cmd(t, "user", "set-admin", "--username", "alice", "--admin", "yes please"); err == nil {
+		t.Fatal("invalid --admin accepted")
+	}
+	if _, err := cmd(t, "user", "set-admin", "--username", "bob", "--admin", "true"); err == nil {
+		t.Fatal("set-admin for unknown user succeeded")
+	}
+	if _, err := cmd(t, "user", "set-admin", "--username", "alice", "--admin", "true"); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"alice", "root"} {
+		if _, err := cmd(t, "user", "set-admin", "--username", u, "--admin", "false"); err != nil {
+			t.Fatalf("CLI may remove the last admin: %v", err)
+		}
+	}
+	if out, _ := cmd(t, "user", "list"); strings.Contains(out, "true") {
+		t.Fatalf("admins left:\n%s", out)
 	}
 	if _, err := cmd(t, "user", "set-password", "--username", "bob"); err == nil {
 		t.Fatal("set-password for unknown user succeeded")

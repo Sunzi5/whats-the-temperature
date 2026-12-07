@@ -81,6 +81,69 @@ func TestMigrateFromVersionZeroWithPartialSchema(t *testing.T) {
 	}
 }
 
+// schemaV1 is the schema as released in 0.4.0; keep it as a literal copy.
+const schemaV1 = `
+CREATE TABLE devices (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  ingest_secret TEXT NOT NULL,
+  fw_version    TEXT,
+  last_seen_at  INTEGER,
+  public        INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL
+);
+CREATE TABLE samples (
+  device_id   TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  ts          INTEGER NOT NULL,
+  temperature REAL NOT NULL,
+  humidity    REAL,
+  rssi        INTEGER,
+  PRIMARY KEY (device_id, ts)
+) WITHOUT ROWID;
+CREATE TABLE users (
+  username      TEXT PRIMARY KEY,
+  password_hash TEXT NOT NULL,
+  created_at    INTEGER NOT NULL
+);
+CREATE TABLE sessions (
+  id_hash    TEXT PRIMARY KEY,
+  username   TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX sessions_username ON sessions(username);
+CREATE TABLE meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`
+
+func TestMigrateFromVersionOne(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v1.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schemaV1 + `INSERT INTO users (username, password_hash, created_at) VALUES ('root', 'hash', 1); PRAGMA user_version = 1;`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	users, err := s.Users(ctx)
+	if err != nil || len(users) != 1 || users[0].Username != "root" || users[0].Admin {
+		t.Fatalf("users = %+v, %v", users, err)
+	}
+	if err := s.SetAdmin(ctx, "root", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.IsAdmin(ctx, "root"); err != nil || !a {
+		t.Fatalf("IsAdmin = %v, %v", a, err)
+	}
+}
+
 func TestRefuseNewerDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new.db")
 	db, _ := sql.Open("sqlite", path)
@@ -161,9 +224,9 @@ func TestCascadeDeletes(t *testing.T) {
 		t.Fatalf("samples left: %d", n)
 	}
 
-	s.CreateUser(ctx, "alice", "hash", 1)
+	s.CreateUser(ctx, "alice", "hash", false, 1)
 	s.CreateSession(ctx, "h1", "alice", 100)
-	if err := s.DeleteUser(ctx, "alice"); err != nil {
+	if err := s.DeleteUser(ctx, "alice", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SessionUser(ctx, "h1", 0); !errors.Is(err, ErrNotFound) {
@@ -173,7 +236,7 @@ func TestCascadeDeletes(t *testing.T) {
 
 func TestSessions(t *testing.T) {
 	s, _ := openTest(t)
-	s.CreateUser(ctx, "alice", "hash", 1)
+	s.CreateUser(ctx, "alice", "hash", false, 1)
 	s.CreateSession(ctx, "h1", "alice", 100)
 	s.CreateSession(ctx, "h2", "alice", 50)
 	if u, err := s.SessionUser(ctx, "h1", 99); err != nil || u != "alice" {
@@ -348,5 +411,40 @@ func TestCompactEmpty(t *testing.T) {
 	}
 	if v := compactedUntil(t, s); v != strconv.FormatInt(100*86400, 10) {
 		t.Fatalf("compacted_until = %s", v)
+	}
+}
+
+func TestLastAdmin(t *testing.T) {
+	s, _ := openTest(t)
+	s.CreateUser(ctx, "root", "hash", true, 1)
+	s.CreateUser(ctx, "anna", "hash", false, 1)
+	if err := s.SetAdmin(ctx, "root", false, true); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("demote last admin: %v", err)
+	}
+	if err := s.DeleteUser(ctx, "root", true); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("delete last admin: %v", err)
+	}
+	if err := s.SetAdmin(ctx, "nope", false, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown user: %v", err)
+	}
+	if err := s.DeleteUser(ctx, "anna", true); err != nil {
+		t.Fatal(err)
+	}
+	s.CreateUser(ctx, "anna", "hash", false, 1)
+	if err := s.SetAdmin(ctx, "anna", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAdmin(ctx, "root", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.IsAdmin(ctx, "root"); a {
+		t.Fatal("root still admin")
+	}
+	if err := s.DeleteUser(ctx, "anna", false); err != nil {
+		t.Fatalf("forced delete of last admin: %v", err)
+	}
+	users, _ := s.Users(ctx)
+	if len(users) != 1 || users[0].Admin {
+		t.Fatalf("users = %+v", users)
 	}
 }
