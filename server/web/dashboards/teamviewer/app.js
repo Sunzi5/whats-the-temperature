@@ -4,7 +4,7 @@
   // ---- Settings: change freely ------------------------------------------
   const DEVICES = [
     { id: "teamviewer", label: "Alpha", color: "#0e8ee9" },
-    { id: "teamviewer-beta", label: "Bravo", color: "#d946ef" },
+    { id: "teamviewer-beta", label: "Bravo", color: "#cf56c2" },
   ];
   const COMFORT = { tempMin: 19, tempMax: 25, humMin: 40, humMax: 70 }; // Austrian workplace regulation (AStV)
   const OFFICE_HOURS = { days: [1, 2, 3, 4, 5], from: 7.5, to: 17 }; // Mon–Fri, 07:30–17:00 (hours, 7.5 = 07:30)
@@ -14,9 +14,9 @@
   // ------------------------------------------------------------------------
 
   const STATES = {
-    ok: { label: "Comfortable", color: "rgba(34, 197, 94, 0.45)" }, // same as .scale-band
-    temp: { label: "Too warm / cold", color: "rgba(249, 115, 22, 0.55)" },
-    air: { label: "Too dry / humid", color: "rgba(234, 179, 8, 0.5)" },
+    ok: "Comfortable",
+    temp: "Too warm / cold",
+    air: "Too dry / humid",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -196,9 +196,7 @@
     const s = el("div", "strip" + (thin ? " thin" : ""));
     s.style.gridTemplateColumns = "repeat(" + blocks.length + ", 1fr)";
     for (const b of blocks) {
-      const c = el("i", b ? "b-" + b : "b-none");
-      if (b && STATES[b]) c.style.background = STATES[b].color;
-      s.append(c);
+      s.append(el("i", b ? "b-" + b : "b-none"));
     }
     return s;
   }
@@ -236,10 +234,8 @@
 
   function renderStripLegend() {
     const box = $("strip-legend");
-    for (const k of Object.keys(STATES)) {
-      const key = el("span", "key", STATES[k].label);
-      key.style.setProperty("--k", STATES[k].color);
-      box.append(key);
+    for (const [state, label] of Object.entries(STATES)) {
+      box.append(el("span", "key b-" + state, label));
     }
   }
 
